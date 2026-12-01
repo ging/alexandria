@@ -141,7 +141,7 @@ func checkFiles(files []fileDecl) []*codes.Error {
 		switch {
 		case f.Path == "" || clean != f.Path || strings.HasPrefix(f.Path, "/") || strings.HasPrefix(clean, ".."):
 			out = append(out, finding(PocN2, ptr+"/path", "path %q is not a clean relative path", f.Path))
-		case f.Path == pkgv.SlotsPath || f.Path == "manifest.json" || seen[f.Path]:
+		case f.Path == "manifest.json" || seen[f.Path]:
 			out = append(out, finding(PocN2, ptr+"/path", "path %q is reserved or repeated", f.Path))
 		}
 		seen[f.Path] = true
@@ -209,7 +209,7 @@ func n5(d *draft, ctx app.CompileContext) []*codes.Error {
 	return out
 }
 
-// Compile produces the files, their manifest entries and profile/slots.json.
+// Compile produces the files, their manifest entries and the slots of the manifest.
 func (c Compiler) Compile(doc []byte, ctx app.CompileContext) (domain.Compiled, error) {
 	d, params, errs := c.parse(doc)
 	if d == nil || len(errs) > 0 {
@@ -235,14 +235,8 @@ func (c Compiler) Compile(doc []byte, ctx app.CompileContext) (domain.Compiled, 
 		slots = append(slots, pkgv.Slot{Slot: s.Slot, Obligation: s.Obligation, AppliesTo: sorted(s.AppliesTo)})
 	}
 	sort.Slice(slots, func(i, j int) bool { return slots[i].Slot < slots[j].Slot })
-	sb, err := canon.Marshal(slots)
-	if err != nil {
-		return domain.Compiled{}, err
-	}
-	files[pkgv.SlotsPath] = sb
-	entries = append(entries, pkgv.File{Path: pkgv.SlotsPath, MediaType: "application/json", Digest: ni.Sum(sb), Role: pkgv.RoleOther})
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	return domain.Compiled{Version: v, Class: class, Params: params, Profiles: d.Profiles, Entries: entries, Files: files}, nil
+	return domain.Compiled{Version: v, Class: class, Params: params, Profiles: d.Profiles, Slots: slots, Entries: entries, Files: files}, nil
 }
 
 // sorted returns a sorted copy of a gate list, or nil when empty.

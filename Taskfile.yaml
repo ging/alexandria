@@ -18,7 +18,7 @@ tasks:
 
   test:integration:
     desc: Run live PostgreSQL integration tests (skips gracefully if PostgreSQL is unreachable).
-    cmds: ['go test -tags="integration,jwx_es256k" -race -v ./internal/server/adapters/postgres ./internal/client/adapters/store_postgres']
+    cmds: ['go test -tags="integration,jwx_es256k" -race -v ./internal/server/adapters/postgres ./internal/server/adapters/compiler_dsl ./internal/client/adapters/store_postgres']
 
   cover:
     desc: Open the coverage report in the browser.

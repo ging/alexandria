@@ -107,15 +107,17 @@ type UpstreamFetcher interface {
 	Fetch(url string, limit int64) (body []byte, contentType string, err error)
 }
 
-// CompileContext is what the compiler needs: the namespace IRI, the latest published version and its source, and a vocabulary reader.
+// CompileContext is what the compiler needs: the namespace IRI, its /pub root, the latest release (version, source, file digests in hex) and a vocabulary reader.
 type CompileContext struct {
-	Namespace string
-	Latest    *semver.Version
-	Previous  []byte
-	Vocab     func(iri string) ([]byte, error)
+	Namespace       string
+	Pub             string
+	Latest          *semver.Version
+	Previous        []byte
+	PreviousDigests map[string]string
+	Vocab           func(iri string) ([]byte, error)
 }
 
-// BumpSuggestion reports the minimum next SemVer version required by N4 relative to the previous release.
+// BumpSuggestion reports the minimum next SemVer version required by the evolution phase relative to the previous release.
 type BumpSuggestion struct {
 	Level            string   `json:"level"`
 	SuggestedVersion string   `json:"suggested_version"`

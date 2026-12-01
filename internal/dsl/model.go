@@ -30,7 +30,7 @@ var Reserved = map[string]string{
 // LangMap maps a BCP 47 tag to text; it always contains "en".
 type LangMap map[string]string
 
-// Signature is the algebra of a left operand (§9).
+// Signature is the algebra of a left operand; Scheme is compile-time sugar for the members of a concept scheme.
 type Signature struct {
 	Operators      []string `json:"operators"`
 	Datatype       string   `json:"datatype,omitempty"`
@@ -40,18 +40,10 @@ type Signature struct {
 	AllowReference bool     `json:"allow_reference,omitempty"`
 }
 
-// Enforcement describes how the PDP evaluates a left operand (§10).
-type Enforcement struct {
-	CedarPath  string `json:"cedar_path"`
-	PDPLevel   string `json:"pdp_level,omitempty"`
-	EvalTiming string `json:"eval_timing,omitempty"`
-}
-
-// Adopted is one adopted term, written as a CURIE or as {term, signature, enforcement} (§8.4).
+// Adopted is one adopted term, written as a CURIE or as {term, signature}.
 type Adopted struct {
-	Term        string       `json:"term"`
-	Signature   *Signature   `json:"signature,omitempty"`
-	Enforcement *Enforcement `json:"enforcement,omitempty"`
+	Term      string     `json:"term"`
+	Signature *Signature `json:"signature,omitempty"`
 }
 
 // UnmarshalJSON accepts the short CURIE form and the long object form.
@@ -72,18 +64,17 @@ func (a *Adopted) UnmarshalJSON(b []byte) error {
 
 // Term is one term defined by the profile (§8.5).
 type Term struct {
-	ID          string       `json:"id"`
-	Kind        string       `json:"kind"`
-	Label       LangMap      `json:"label"`
-	Definition  LangMap      `json:"definition"`
-	Note        LangMap      `json:"note,omitempty"`
-	IncludedIn  string       `json:"included_in,omitempty"`
-	SubclassOf  string       `json:"subclass_of,omitempty"`
-	Signature   *Signature   `json:"signature,omitempty"`
-	Enforcement *Enforcement `json:"enforcement,omitempty"`
-	Status      string       `json:"status,omitempty"`
-	ReplacedBy  string       `json:"replaced_by,omitempty"`
-	ExtraTurtle string       `json:"extra_turtle,omitempty"`
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind"`
+	Label      LangMap    `json:"label"`
+	Definition LangMap    `json:"definition"`
+	Note       LangMap    `json:"note,omitempty"`
+	IncludedIn string     `json:"included_in,omitempty"`
+	SubclassOf string     `json:"subclass_of,omitempty"`
+	Signature  *Signature `json:"signature,omitempty"`
+	InScheme   []string   `json:"in_scheme,omitempty"`
+	Status     string     `json:"status,omitempty"`
+	ReplacedBy string     `json:"replaced_by,omitempty"`
 }
 
 // State returns the lifecycle status with its active default (§25).
@@ -103,6 +94,7 @@ type ProfileMeta struct {
 	Publisher   string  `json:"publisher"`
 	License     string  `json:"license"`
 	BaseURL     string  `json:"base_url"`
+	TermPrefix  string  `json:"term_prefix,omitempty"`
 }
 
 // Rules is the closure policy of the vocabulary (§8.6).

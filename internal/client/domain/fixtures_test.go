@@ -49,7 +49,7 @@ func evalByAction(g Gate, v lifecycle.Record, m Message) EvalResult {
 	return EvalResult{Findings: []Finding{{Slot: "policy", Source: "json-schema", Severity: "Violation", Message: "action not admitted"}}}
 }
 
-// seed loads the Annex C rule set (DP-10).
+// seed loads the default DSP rule set of the specification (spec/examples/rules.json).
 func seed(t *testing.T) *Ruleset {
 	t.Helper()
 	b, err := os.ReadFile("../../../spec/examples/rules.json")
@@ -72,9 +72,9 @@ func env(t *testing.T, tL string, st State) Env {
 	}
 }
 
-// contractRequest is a ContractRequestMessage using action.
+// contractRequest is a ContractRequestMessage whose offer uses action; the default rule set selects /offer.
 func contractRequest(action string) []byte {
-	return []byte(`{"@type":"ContractRequestMessage","providerPid":"urn:p","consumerPid":"urn:c","action":"` + action + `"}`)
+	return []byte(`{"@type":"ContractRequestMessage","providerPid":"urn:p","consumerPid":"urn:c","offer":{"action":"` + action + `"}}`)
 }
 
 // send decides an F6 contract request on the enforce rule.

@@ -24,6 +24,25 @@ import { Button, IconButton } from '@/components/ui/button'
 import { Field, Input, Select, Textarea } from '@/components/ui/form'
 import { Badge } from '@/components/ui/misc'
 
+// lastSegment returns the profile token: the last non-empty path segment of an IRI.
+function lastSegment(iri: string): string {
+  const parts = iri.replace(/[/#]+$/, '').split(/[/#]/)
+  return parts[parts.length - 1] ?? ''
+}
+
+// isDerivedBaseURL reports whether a base URL is the hub profile route of the profile token, or the profile IRI itself.
+function isDerivedBaseURL(baseURL: string, id: string): boolean {
+  return baseURL === id || baseURL.endsWith(`/profiles/odrl/${lastSegment(id)}`)
+}
+
+// followBaseURL keeps a derived base URL in step with a renamed profile IRI and leaves a custom one untouched.
+function followBaseURL(baseURL: string, oldId: string, nextId: string): string {
+  const oldToken = lastSegment(oldId)
+  if (baseURL.endsWith(`/profiles/odrl/${oldToken}`)) return baseURL.slice(0, baseURL.length - oldToken.length) + lastSegment(nextId)
+  if (!baseURL || baseURL === oldId) return nextId
+  return baseURL
+}
+
 // Accordion groups top-level collapsible sections inside a single clean bordered surface.
 export function Accordion({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cn('divide-y rounded-lg border bg-raised', className)}>{children}</div>
@@ -316,7 +335,7 @@ export function OdrlProfileForm({
     terms: true,
   })
   const [showMoreMeta, setShowMoreMeta] = useState(
-    Boolean(doc.profile.description?.en || (doc.profile.base_url && doc.profile.base_url !== doc.profile.id)),
+    Boolean(doc.profile.description?.en || (doc.profile.base_url && !isDerivedBaseURL(doc.profile.base_url, doc.profile.id))),
   )
   const [openOperand, setOpenOperand] = useState<string | null>(null)
   const [openTerm, setOpenTerm] = useState<number | null>(null)
@@ -445,8 +464,7 @@ export function OdrlProfileForm({
               placeholder="https://hub.example.com/odrl/profile/default"
               onChange={(e) => {
                 const nextId = e.target.value
-                const syncBase = !doc.profile.base_url || doc.profile.base_url === doc.profile.id
-                setProfile({ id: nextId, ...(syncBase ? { base_url: nextId } : {}) })
+                setProfile({ id: nextId, base_url: followBaseURL(doc.profile.base_url, doc.profile.id, nextId) })
               }}
             />
           </Field>

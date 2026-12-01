@@ -17,7 +17,7 @@ import (
 
 	"github.com/ging/alexandria/internal/client/adapters/authz_http"
 	"github.com/ging/alexandria/internal/client/adapters/did_resolver"
-	"github.com/ging/alexandria/internal/client/adapters/evaluator_poc"
+	"github.com/ging/alexandria/internal/client/adapters/evaluator"
 	"github.com/ging/alexandria/internal/client/adapters/events"
 	"github.com/ging/alexandria/internal/client/adapters/http_hub"
 	"github.com/ging/alexandria/internal/client/adapters/http_ui"
@@ -112,7 +112,7 @@ func New(deps Deps) (*Module, error) {
 	trust := app.NewHubTrust(hubDID, resolver, deps.Clock, cfg.DIDTTL, sink, ns)
 	trust.Logger = logx.Component(logger, "trust")
 	agreements := &app.Agreements{Repo: p.agreements, Events: sink, Clock: deps.Clock, Logger: logx.Component(logger, "agreements"), Namespace: ns}
-	ev := &evaluator_poc.Evaluator{Events: sink, Clock: deps.Clock, Namespace: ns}
+	ev := &evaluator.Evaluator{Shacl: cfg.Shacl}
 	audit := &app.Audit{Window: cfg.Audit.Window, Evaluator: ev, Events: sink, Clock: deps.Clock, Namespace: ns}
 	status := &app.Status{Cell: cell, Rules: rulesCell, Trust: trust, Packages: pkgs, Events: sink, Clock: deps.Clock, Logger: logx.Component(logger, "status"), Namespace: ns, HubDID: hubDID}
 	syncer := &app.Sync{

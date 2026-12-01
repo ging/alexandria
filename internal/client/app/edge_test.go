@@ -143,12 +143,12 @@ func TestT_CLI_021_VerdictEventsValidate(t *testing.T) {
 
 func TestT_CLI_010_RemoteContextNotInPackage(t *testing.T) {
 	s := testkit.NewServer(t, "2026-08-01T00:00:00Z")
-	doc := []byte(`{"version":"1.0.0","slots":[{"slot":"odrl","obligation":"mandatory","applies_to":["policy_intake"]}],"files":[{"path":"odrl/shapes.ttl","media_type":"text/turtle","role":"shacl","slot":"odrl","applies_to":["policy_intake"],"content":"@prefix sh: <http://www.w3.org/ns/shacl#> ."}]}`)
+	doc := []byte(`{"version":"1.0.0","profiles":["https://example.com/odrl/profile/f6"],"slots":[{"slot":"odrl","obligation":"mandatory","applies_to":["policy_intake"]}],"files":[{"path":"odrl/shapes.ttl","media_type":"text/turtle","role":"shacl","slot":"odrl","applies_to":["policy_intake"],"content":"@prefix sh: <http://www.w3.org/ns/shacl#> ."}]}`)
 	s.Publish(t, "2026-09-01T10:00:00Z", doc, svOpts)
 	s.Clock.Set("2026-09-10T00:00:00Z")
 	c := testkit.NewClient(t, s)
 	c.SyncNow(t)
-	body := []byte(`{"@context":"https://evil.example/ctx.jsonld","@type":"ContractRequestMessage","providerPid":"urn:uuid:p-1"}`)
+	body := []byte(`{"@context":"https://evil.example/ctx.jsonld","@type":"ContractRequestMessage","providerPid":"urn:uuid:p-1","offer":{}}`)
 	r := c.Send(domain.DSPIngress, "POST", testkit.ContractRequestPath, body)
 	if testkit.BodyCode(r.Body) != "CONTEXT_NOT_IN_PACKAGE" || c.Hub.Calls != 1 {
 		t.Fatalf("got %s with %d hub calls", r.Body, c.Hub.Calls)

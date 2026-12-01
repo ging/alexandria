@@ -1,5 +1,5 @@
-// Package http_pub is the driving adapter of the public /pub API: head and vocabulary redirects, immutable artefacts, manifests, blobs and /pub/_vhub.
-// Paths are routed by shape in one handler because the URL forms of §3.10 overlap as mux patterns (REQ-SYS-005, REQ-HUB-011, REQ-HUB-016, REQ-HUB-026, REQ-HUB-030).
+// Package http_pub is the driving adapter of the public /pub API and the did:web DID document: redirects, immutable artefacts, manifests, blobs and /pub/_vhub.
+// Paths are routed by shape in one handler because the /pub URL forms overlap as mux patterns (REQ-SYS-005, REQ-HUB-011, REQ-HUB-016, REQ-HUB-030, REQ-HUB-032, REQ-HUB-034).
 package http_pub
 
 import (
@@ -22,14 +22,27 @@ var vocabTTL []byte
 // VocabTTL returns the embedded vocabulary description.
 func VocabTTL() []byte { return vocabTTL }
 
-// Handler serves /pub.
+// Handler serves /pub and, for a did:web hub, its DID document; DIDDocument is nil otherwise.
 type Handler struct {
-	Pub      *app.Publication
-	Problems httpx.Problems
+	Pub         *app.Publication
+	Problems    httpx.Problems
+	DIDDocument []byte
 }
 
 // Register mounts /pub on mux.
-func (h Handler) Register(mux *http.ServeMux) { mux.HandleFunc("GET /pub/", h.serve) }
+func (h Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /pub/", h.serve)
+	if h.DIDDocument != nil {
+		mux.HandleFunc("GET /.well-known/did.json", h.didDocument)
+	}
+}
+
+// didDocument serves the hub DID document with every published key (REQ-HUB-032).
+func (h Handler) didDocument(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/did+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(h.DIDDocument)
+}
 
 // serve routes /pub paths by their shape.
 func (h Handler) serve(w http.ResponseWriter, r *http.Request) {
@@ -54,6 +67,12 @@ func (h Handler) serve(w http.ResponseWriter, r *http.Request) {
 		h.redirect(w, loc, err)
 	case n == 5 && seg[1] == "vocab" && seg[3] == "r":
 		h.revision(w, seg[0], seg[2], seg[4])
+	case n == 5 && seg[1] == "profiles" && seg[2] == "odrl":
+		loc, err := h.Pub.ProfileHead(seg[0], seg[3], seg[4])
+		h.redirect(w, loc, err)
+	case n == 6 && seg[1] == "profiles" && seg[2] == "odrl":
+		loc, err := h.Pub.ProfileVersion(seg[0], seg[3], seg[4], seg[5])
+		h.redirect(w, loc, err)
 	case n >= 3:
 		a, err := h.Pub.VersionFile(seg[0], seg[1], strings.Join(seg[2:], "/"))
 		h.immutable(w, a.Bytes, a.MediaType, err)

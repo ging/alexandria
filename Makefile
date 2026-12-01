@@ -34,7 +34,7 @@ test:
 	go test -race -coverprofile=coverage.out ./...
 
 test-integration:
-	go test -tags="integration,jwx_es256k" -race -v ./internal/server/adapters/postgres ./internal/client/adapters/store_postgres
+	go test -tags="integration,jwx_es256k" -race -v ./internal/server/adapters/postgres ./internal/server/adapters/compiler_dsl ./internal/client/adapters/store_postgres
 
 cover: test
 	go tool cover -html=coverage.out

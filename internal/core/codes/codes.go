@@ -1,5 +1,5 @@
-// Package codes holds the closed catalog of error, warning and info codes loaded from the F5 table (catalog.tsv).
-// A code outside this catalog does not exist; POC_ codes live apart in poc.go and are marked as such (F5, Part 2, REQ-CLI-021).
+// Package codes holds the two closed code catalogs of specification 0.4: the Hub catalog and the Profile Language catalog.
+// Both are embedded copies of spec/catalogs; a code outside them does not exist, except the laboratory POC_ codes (REQ-HUB-001, REQ-CLI-021).
 package codes
 
 import (
@@ -12,27 +12,35 @@ import (
 // Code is a catalog identifier in UPPER_SNAKE_CASE.
 type Code string
 
-// Severity is error, warning or info (F5 §5.1).
+// Severity is error, warning or info.
 type Severity string
 
-// Severities of F5 §5.1.
+// Severities of a code.
 const (
 	SevError   Severity = "error"
 	SevWarning Severity = "warning"
 	SevInfo    Severity = "info"
 )
 
-// Entry is one row of the F5 catalog.
+// Catalog names: the document that owns a code.
+const (
+	CatalogHub      = "hub"
+	CatalogLanguage = "language"
+)
+
+// Entry is one catalog row; Emitter, Channel and Requirement belong to the Hub catalog, Phase to the language catalog.
 type Entry struct {
 	Code        Code
+	Catalog     string
 	Emitter     string
 	Channel     string
+	Phase       string
 	Severity    string
 	Requirement string
 	Negative    string
 }
 
-// Catalog codes, one constant per F5 row.
+// Hub catalog codes plus the LIFECYCLE_* codes of the language catalog that core/lifecycle emits.
 const (
 	APIUnauthenticated              Code = "API_UNAUTHENTICATED"
 	APIForbiddenRole                Code = "API_FORBIDDEN_ROLE"
@@ -111,36 +119,68 @@ const (
 	AuditWillWarn                   Code = "AUDIT_WILL_WARN"
 	AuditWillReject                 Code = "AUDIT_WILL_REJECT"
 	ClockSkewExceeded               Code = "CLOCK_SKEW_EXCEEDED"
+	BundleWithoutSpace              Code = "BUNDLE_WITHOUT_SPACE"
+	SpaceBaseURLMismatch            Code = "SPACE_BASE_URL_MISMATCH"
+	ProfileBaseURLMismatch          Code = "PROFILE_BASE_URL_MISMATCH"
 )
 
-//go:embed catalog.tsv
-var catalogTSV string
+//go:embed hub-codes.tsv
+var hubTSV string
 
-var catalog = parse(catalogTSV)
+//go:embed language-codes.tsv
+var languageTSV string
 
-// parse loads the embedded F5 table.
-func parse(tsv string) map[Code]Entry {
+var catalog = merge(parse(hubTSV, CatalogHub), parse(languageTSV, CatalogLanguage))
+
+// parse loads one embedded catalog table.
+func parse(tsv, owner string) map[Code]Entry {
 	out := map[Code]Entry{}
 	for _, line := range strings.Split(tsv, "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		f := strings.Split(line, "\t")
-		if len(f) != 6 {
-			panic(fmt.Sprintf("codes: malformed catalog row %q", line))
+		switch {
+		case owner == CatalogHub && len(f) == 6:
+			out[Code(f[0])] = Entry{Code: Code(f[0]), Catalog: owner, Emitter: f[1], Channel: f[2], Severity: f[3], Requirement: f[4], Negative: f[5]}
+		case owner == CatalogLanguage && len(f) == 5:
+			out[Code(f[0])] = Entry{Code: Code(f[0]), Catalog: owner, Phase: f[1], Severity: f[2], Negative: f[4]}
+		default:
+			panic(fmt.Sprintf("codes: malformed %s catalog row %q", owner, line))
 		}
-		out[Code(f[0])] = Entry{Code(f[0]), f[1], f[2], f[3], f[4], f[5]}
 	}
 	return out
 }
 
-// All returns the catalog entries.
+// merge joins the catalogs; a code owned by both is a programming error.
+func merge(a, b map[Code]Entry) map[Code]Entry {
+	for k, v := range b {
+		if _, dup := a[k]; dup {
+			panic("codes: " + string(k) + " is owned by both catalogs")
+		}
+		a[k] = v
+	}
+	return a
+}
+
+// All returns the entries of both catalogs.
 func All() map[Code]Entry { return catalog }
+
+// Of returns the entries of one catalog.
+func Of(owner string) map[Code]Entry {
+	out := map[Code]Entry{}
+	for k, v := range catalog {
+		if v.Catalog == owner {
+			out[k] = v
+		}
+	}
+	return out
+}
 
 // Lookup returns the catalog entry of c.
 func Lookup(c Code) (Entry, bool) { e, ok := catalog[c]; return e, ok }
 
-// SeverityOf returns the base severity of c; POC_ codes are errors unless they are info events.
+// SeverityOf returns the base severity of c; codes outside the catalogs are errors.
 func SeverityOf(c Code) Severity {
 	e, ok := catalog[c]
 	if !ok {

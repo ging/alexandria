@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ging/alexandria/internal/client/adapters/evaluator_poc"
+	"github.com/ging/alexandria/internal/client/adapters/evaluator"
 	"github.com/ging/alexandria/internal/client/app"
 	"github.com/ging/alexandria/internal/client/domain"
 	"github.com/ging/alexandria/internal/core/codes"
@@ -388,7 +388,7 @@ func (c *Client) wire(t *testing.T, seed, defaultAction, unknown string) {
 	hubDID := s.DID
 	c.Trust = app.NewHubTrust(hubDID, s.Resolver, s.Clock, lifecycle.Defaults().SyncInterval, c.Events, NSIRI)
 	c.Agreements = &app.Agreements{Repo: c.Repo, Events: c.Events, Clock: s.Clock, Namespace: NSIRI}
-	ev := &evaluator_poc.Evaluator{Events: c.Events, Clock: s.Clock, Namespace: NSIRI}
+	ev := &evaluator.Evaluator{}
 	c.Audit = &app.Audit{Window: 100, Evaluator: ev, Events: c.Events, Clock: s.Clock, Namespace: NSIRI}
 	c.Status = &app.Status{Cell: c.Cell, Rules: c.RulesCell, Trust: c.Trust, Packages: c.Packages, Events: c.Events, Clock: s.Clock, Namespace: NSIRI, HubDID: hubDID}
 	c.Sync = &app.Sync{
@@ -443,21 +443,21 @@ func SeedPath(t *testing.T) string {
 	return repoFile(t, "spec/examples/rules.json")
 }
 
-// ContractRequest is an F6 ContractRequestMessage using action.
+// ContractRequest is an F6 ContractRequestMessage whose offer uses action; the default rule set selects /offer.
 func ContractRequest(action string) []byte {
-	return []byte(`{"@type":"ContractRequestMessage","providerPid":"urn:uuid:p-1","consumerPid":"urn:uuid:c-1","action":"` + action + `"}`)
+	return []byte(`{"@type":"ContractRequestMessage","providerPid":"urn:uuid:p-1","consumerPid":"urn:uuid:c-1","offer":{"action":"` + action + `"}}`)
 }
 
 // ContractRequestPath is the path of the enforce rule contract-request.
 const ContractRequestPath = "/negotiations/urn:uuid:p-1/request"
 
-// AgreementMessage is the ContractAgreementMessage of agreement id with action and an optional declared profile.
+// AgreementMessage is the ContractAgreementMessage of agreement id whose agreement uses action and an optional declared profile.
 func AgreementMessage(id, action, profile string) []byte {
 	p := ""
 	if profile != "" {
 		p = `,"odrl:profile":"` + profile + `"`
 	}
-	return []byte(`{"@type":"ContractAgreementMessage","providerPid":"urn:uuid:p-1","consumerPid":"urn:uuid:c-1","action":"` + action + `","agreement":{"@id":"` + id + `"` + p + `}}`)
+	return []byte(`{"@type":"ContractAgreementMessage","providerPid":"urn:uuid:p-1","consumerPid":"urn:uuid:c-1","agreement":{"@id":"` + id + `","action":"` + action + `"` + p + `}}`)
 }
 
 // AgreementPath is the path of the contract-agreement rules.

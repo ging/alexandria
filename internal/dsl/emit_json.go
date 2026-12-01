@@ -23,14 +23,14 @@ func ContextURL(ix *Index) string {
 	return strings.TrimRight(ix.P.Profile.BaseURL, "/") + "/context.jsonld"
 }
 
-// emitContext renders context.jsonld: profile prefixes, then an alias per created and adopted term.
+// emitContext renders context.jsonld: profile prefixes, then an alias per term except right operands, which JSON-LD cannot alias inside @id.
 func emitContext(ix *Index) []byte {
 	ctx := map[string]any{"@version": 1.1}
 	for k, v := range ix.P.Namespaces {
 		ctx[k] = v
 	}
 	for _, e := range ix.Entries {
-		if dspDefined[e.Alias] && strings.HasPrefix(e.IRI, Reserved["odrl"]) {
+		if e.Kind == "right_operand" || (dspDefined[e.Alias] && strings.HasPrefix(e.IRI, Reserved["odrl"])) {
 			continue
 		}
 		if strings.HasPrefix(e.IRI, Reserved["odrl"]) {
@@ -205,11 +205,12 @@ var lexicalForms = map[string]string{
 
 // valueSchema is the compact JSON-LD form of one right-operand value, admitting both @value objects and DSP lexical strings.
 func valueSchema(ix *Index, s *Signature) map[string]any {
+	values := ix.Values(s)
 	if s.Kind() == "iri" {
 		idSchema := map[string]any{"type": "string"}
-		if len(s.Values) > 0 {
+		if len(values) > 0 {
 			var enum []string
-			for _, v := range s.Values {
+			for _, v := range values {
 				iri, _ := ix.Expand(v)
 				enum = append(enum, v, iri)
 			}
@@ -227,15 +228,15 @@ func valueSchema(ix *Index, s *Signature) map[string]any {
 		typed["required"] = []string{"@value", "@type"}
 		typed["properties"].(map[string]any)["@type"] = map[string]any{"enum": []string{s.Datatype, full}}
 	}
-	if len(s.Values) > 0 {
-		typed["properties"].(map[string]any)["@value"] = map[string]any{"enum": s.Values}
+	if len(values) > 0 {
+		typed["properties"].(map[string]any)["@value"] = map[string]any{"enum": values}
 	}
 	alts := []any{typed}
 	switch s.Datatype {
 	case "", "xsd:string":
 		plain := map[string]any{"type": "string"}
-		if len(s.Values) > 0 {
-			plain = map[string]any{"enum": s.Values}
+		if len(values) > 0 {
+			plain = map[string]any{"enum": values}
 		}
 		alts = append(alts, plain)
 	case "xsd:integer":
@@ -249,8 +250,8 @@ func valueSchema(ix *Index, s *Signature) map[string]any {
 		if re, ok := lexicalForms[s.Datatype]; ok {
 			plain["pattern"] = re
 		}
-		if len(s.Values) > 0 {
-			plain["enum"] = s.Values
+		if len(values) > 0 {
+			plain["enum"] = values
 		}
 		alts = append(alts, plain)
 	}

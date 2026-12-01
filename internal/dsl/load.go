@@ -1,5 +1,5 @@
-// Package dsl is the loader of YAML streams restricted to the JSON data model, and level N1 against the normative schema.
-// Rejects anchors, aliases and explicit tags, and remembers the line of every JSON pointer for findings (§6, §12 N1).
+// Package dsl is the loader of YAML streams restricted to the JSON data model, and the syntax phase against the normative schema.
+// Rejects anchors, aliases and explicit tags, and remembers the line of every JSON pointer for findings (§6, syntax phase).
 package dsl
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -20,10 +21,31 @@ import (
 //go:embed schema.json
 var schemaJSON []byte
 
-// SchemaJSON returns the normative schema used for N1.
+// SchemaJSON returns the normative schema used for syntax.
 func SchemaJSON() []byte { return schemaJSON }
 
 var compiledSchema = mustCompile(schemaJSON)
+
+// headSchema checks only dsl and kind, for documents whose kind is not a known one.
+var headSchema = kindSchema("")
+
+// kindSchemas validate a document whose kind is known against that kind alone, so errors name its fields instead of a failed oneOf.
+var kindSchemas = map[string]*schemas.Schema{KindOdrlProfile: kindSchema(KindOdrlProfile), KindSpaceProfile: kindSchema(KindSpaceProfile)}
+
+// kindSchema derives the schema of one kind by replacing the root oneOf with a reference to that kind; "" keeps only the head checks.
+func kindSchema(kind string) *schemas.Schema {
+	var root map[string]any
+	if err := json.Unmarshal(schemaJSON, &root); err != nil {
+		panic(fmt.Sprintf("dsl: schema: %v", err))
+	}
+	delete(root, "oneOf")
+	root["$id"] = strings.TrimSuffix(fmt.Sprint(root["$id"]), ".json") + "-" + strings.ToLower(kind+"head") + ".json"
+	if kind != "" {
+		root["allOf"] = []any{map[string]any{"$ref": "#/$defs/" + kind}}
+	}
+	b, _ := json.Marshal(root)
+	return mustCompile(b)
+}
 
 // mustCompile compiles the embedded schema once.
 func mustCompile(b []byte) *schemas.Schema {
@@ -40,7 +62,7 @@ type Source struct {
 	Data []byte
 }
 
-// Load parses every YAML document of every source and runs N1.
+// Load parses every YAML document of every source and runs syntax.
 func Load(srcs ...Source) ([]*Document, Findings) {
 	var docs []*Document
 	var fs Findings
@@ -54,12 +76,12 @@ func Load(srcs ...Source) ([]*Document, Findings) {
 			}
 			d := &Document{Name: src.Name, Index: i, Lines: map[string]int{}}
 			if err != nil {
-				fs.add(d, "N1", Error, CodeYAML, "", "%v", err)
+				fs.add(d, PhaseSyntax, Error, CodeYAML, "", "%v", err)
 				break
 			}
 			v, err := toJSON(&n, "", d.Lines)
 			if err != nil {
-				fs.add(d, "N1", Error, CodeYAML, "", "%v", err)
+				fs.add(d, PhaseSyntax, Error, CodeYAML, "", "%v", err)
 				continue
 			}
 			d.JSON, _ = json.Marshal(v)
@@ -69,7 +91,7 @@ func Load(srcs ...Source) ([]*Document, Findings) {
 				continue
 			}
 			if err := decodeTyped(d); err != nil {
-				fs.add(d, "N1", Error, CodeSchema, "", "%v", err)
+				fs.add(d, PhaseSyntax, Error, CodeSchema, "", "%v", err)
 				continue
 			}
 			docs = append(docs, d)
@@ -78,13 +100,44 @@ func Load(srcs ...Source) ([]*Document, Findings) {
 	return docs, fs
 }
 
-// schemaFindings validates a document against the normative schema.
+// schemaFindings validates a document against the schema of its kind, or only its head (dsl, kind) when the kind is unknown.
 func schemaFindings(d *Document) Findings {
+	s := headSchema
+	var head struct{ Kind string }
+	if json.Unmarshal(d.JSON, &head) == nil && kindSchemas[head.Kind] != nil {
+		s = kindSchemas[head.Kind]
+	}
 	var fs Findings
-	for _, l := range compiledSchema.Errors(d.JSON) {
-		fs.add(d, "N1", Error, CodeSchema, l.Path, "%s", l.Message)
+	for _, l := range s.Errors(d.JSON) {
+		fs.add(d, PhaseSyntax, Error, CodeSchema, l.Path, "%s", readablePattern(l.Message))
 	}
 	return fs
+}
+
+// patternNames names the value forms of the language schema, so a pattern mismatch reads as a rule instead of a regular expression.
+var patternNames = map[string]string{
+	`^[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`:   "a SemVer version with major version 1 or more (0.x is not allowed)",
+	`^=?[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`: "an exact SemVer version (=X.Y.Z) with major version 1 or more",
+	`^[A-Za-z][A-Za-z0-9_-]*:[A-Za-z0-9_.-]+$`:                                               "a CURIE (prefix:local)",
+	`^https?://\S+$`:          "an absolute http(s) IRI",
+	`^https?://\S+[#/]$`:      "a namespace IRI ending in # or /",
+	`^[A-Za-z][A-Za-z0-9_]*$`: "a local identifier (letters, digits and _)",
+	`^P(?=[0-9]|T[0-9])([0-9]+D)?(T([0-9]+H)?([0-9]+M)?([0-9]+S)?)?$`: "an ISO 8601 duration in days, hours, minutes and seconds (P1D, PT12H)",
+}
+
+// patternMismatch matches the validator's pattern message: 'value' does not match pattern 'regexp'.
+var patternMismatch = regexp.MustCompile(`^('.*') does not match pattern '(.*)'$`)
+
+// readablePattern rewrites a pattern mismatch on a known form as the rule it expresses; the validator quotes backslashes twice.
+func readablePattern(msg string) string {
+	m := patternMismatch.FindStringSubmatch(msg)
+	if m == nil {
+		return msg
+	}
+	if name, ok := patternNames[strings.ReplaceAll(m[2], `\\`, `\`)]; ok {
+		return m[1] + " is not " + name
+	}
+	return msg
 }
 
 // decodeTyped fills the typed view of a schema-valid document.
@@ -116,11 +169,11 @@ func toJSON(n *yaml.Node, ptr string, lines map[string]int) (any, error) {
 	lines[ptr] = n.Line
 	switch {
 	case n.Anchor != "":
-		return nil, fmt.Errorf("line %d: anchors are not allowed (§6)", n.Line)
+		return nil, fmt.Errorf("line %d: anchors are not allowed", n.Line)
 	case n.Kind == yaml.AliasNode:
-		return nil, fmt.Errorf("line %d: aliases are not allowed (§6)", n.Line)
+		return nil, fmt.Errorf("line %d: aliases are not allowed", n.Line)
 	case n.Style&yaml.TaggedStyle != 0:
-		return nil, fmt.Errorf("line %d: explicit tags are not allowed (§6)", n.Line)
+		return nil, fmt.Errorf("line %d: explicit tags are not allowed", n.Line)
 	}
 	switch n.Kind {
 	case yaml.MappingNode:

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/ging/alexandria/internal/core/logx"
@@ -28,7 +29,7 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 // main parses subcommand flags, compiles input YAML files, and reports findings or artefacts.
 func main() {
 	if len(os.Args) < 2 || (os.Args[1] != "validate" && os.Args[1] != "compile") {
-		fmt.Fprintln(os.Stderr, "usage: alexandriac validate|compile [-o dir] [-vendor dir] [-previous file]... [-log-level lvl] [-log-format fmt] file.yaml...")
+		fmt.Fprintln(os.Stderr, "usage: alexandriac validate|compile [-o dir] [-vendor dir] [-previous file]... [-previous-lock space-lock.json] [-log-level lvl] [-log-format fmt] file.yaml...")
 		os.Exit(2)
 	}
 	cmd := os.Args[1]
@@ -38,7 +39,8 @@ func main() {
 	logLevel := fl.String("log-level", "none", "structured log level on stderr (none, debug, info, warn, error)")
 	logFormat := fl.String("log-format", "auto", "structured log format (auto, json, text)")
 	var previous multi
-	fl.Var(&previous, "previous", "YAML of the previous release, for the N4 version checks (repeatable)")
+	fl.Var(&previous, "previous", "YAML of the previous release, for the evolution checks (repeatable)")
+	prevLock := fl.String("previous-lock", "", "space-lock.json of the previous release, to detect vendored copies changed under the same version")
 	_ = fl.Parse(os.Args[2:])
 
 	ctx := context.Background()
@@ -67,6 +69,16 @@ func main() {
 		os.Exit(2)
 	}
 	opt := dsl.Options{Previous: prev}
+	if *prevLock != "" {
+		raw, err := os.ReadFile(*prevLock) // #nosec G304 G703 -- input file named on the command line.
+		if err == nil {
+			opt.PreviousDigests, err = dsl.LockDigests(raw)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "alexandriac:", err)
+			os.Exit(2)
+		}
+	}
 	if *vendor != "" {
 		opt.Vendor = dsl.FSVendor{FS: os.DirFS(*vendor)}
 	}
@@ -116,7 +128,13 @@ func write(dir string, r *dsl.Result) error {
 	if r.Lock != nil {
 		files["space/space-lock.json"] = r.Lock.JSON()
 	}
-	for p, b := range files {
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		b := files[p]
 		full := filepath.Join(dir, filepath.FromSlash(p))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { // #nosec G301 G703 -- build output meant to be published.
 			return err

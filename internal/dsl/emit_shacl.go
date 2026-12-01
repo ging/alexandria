@@ -24,7 +24,7 @@ func shapesNS(ix *Index) string { return strings.TrimRight(ix.P.Profile.BaseURL,
 
 // emitShapes renders shapes.ttl.
 func emitShapes(ix *Index) []byte {
-	pre := map[string]string{"sh": "http://www.w3.org/ns/shacl#", "odrl": Reserved["odrl"], "xsd": Reserved["xsd"], "skos": Reserved["skos"], "gen": shapesNS(ix)}
+	pre := map[string]string{"sh": "http://www.w3.org/ns/shacl#", "odrl": Reserved["odrl"], "xsd": Reserved["xsd"], "gen": shapesNS(ix)}
 	for k, v := range ix.P.Namespaces {
 		pre[k] = v
 	}
@@ -106,6 +106,7 @@ func emitDeprecated(t *turtle, ix *Index, kind, name, target, path string) {
 // emitSigShape renders the shape of one signature.
 func emitSigShape(t *turtle, ix *Index, e *Entry) {
 	s := e.Signature
+	values := ix.Values(s)
 	var ops []string
 	for _, o := range s.Operators {
 		ops = append(ops, t.ref(operatorIRI(ix, o)))
@@ -120,17 +121,13 @@ func emitSigShape(t *turtle, ix *Index, e *Entry) {
 	switch {
 	case s.Kind() == "iri":
 		ro += " ; sh:nodeKind sh:IRI"
-		if len(s.Values) > 0 {
+		if len(values) > 0 {
 			var vs []string
-			for _, v := range s.Values {
+			for _, v := range values {
 				iri, _ := ix.Expand(v)
 				vs = append(vs, t.ref(iri))
 			}
 			ro += " ; sh:in " + list(vs)
-		}
-		if s.Scheme != "" {
-			sc, _ := ix.Expand(s.Scheme)
-			ro += " ; sh:node [ sh:property [ sh:path skos:inScheme ; sh:hasValue " + t.ref(sc) + " ] ]"
 		}
 	default:
 		ro += " ; sh:nodeKind sh:Literal"
@@ -142,9 +139,9 @@ func emitSigShape(t *turtle, ix *Index, e *Entry) {
 				ro += " ; sh:datatype " + t.ref(dt)
 			}
 		}
-		if len(s.Values) > 0 {
+		if len(values) > 0 {
 			var vs []string
-			for _, v := range s.Values {
+			for _, v := range values {
 				vs = append(vs, lit(v))
 			}
 			ro += " ; sh:in " + list(vs)

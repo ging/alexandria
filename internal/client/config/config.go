@@ -61,6 +61,7 @@ const (
 // Config is the client configuration document.
 type Config struct {
 	Mode      string              `json:"mode,omitempty"`
+	Shacl     string              `json:"shacl,omitempty"`
 	Trust     Trust               `json:"trust"`
 	Upstreams Upstreams           `json:"upstreams"`
 	Listeners map[string]Listener `json:"listeners"`
@@ -136,6 +137,7 @@ type NodeConfig struct {
 		ClassID   string              `json:"class_id,omitempty"`
 		Display   *string             `json:"display,omitempty"`
 		Mode      string              `json:"mode,omitempty"`
+		Shacl     string              `json:"shacl,omitempty"`
 		Trust     Trust               `json:"trust"`
 		Upstreams Upstreams           `json:"upstreams"`
 		Listeners map[string]Listener `json:"listeners,omitempty"`
@@ -314,6 +316,9 @@ func convertNodeConfig(b []byte) ([]byte, string, string, LogConfig, error) {
 	if nc.Client.Mode != "" {
 		out["mode"] = nc.Client.Mode
 	}
+	if nc.Client.Shacl != "" {
+		out["shacl"] = nc.Client.Shacl
+	}
 	if nc.Client.Mode != ModeValidator || nc.Client.Upstreams != (Upstreams{}) {
 		out["upstreams"] = nc.Client.Upstreams
 	}
@@ -365,6 +370,7 @@ func (c *Config) applyDefaults() {
 		}
 	}
 	set(&c.Mode, ModeProxy)
+	set(&c.Shacl, "enforce")
 	set(&c.Trust.Context, DefaultContext)
 	set(&c.Trust.DIDTTL, "PT6H")
 	set(&c.DefaultAction, "forward")
