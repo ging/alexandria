@@ -38,6 +38,27 @@
         "verification_method": {
           "type": "string",
           "pattern": "^did:(web|key):[^#]+#.+$"
+        },
+        "retained_keys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "verification_method",
+              "public_key_multibase"
+            ],
+            "properties": {
+              "verification_method": {
+                "type": "string",
+                "pattern": "^did:web:[^#]+#.+$"
+              },
+              "public_key_multibase": {
+                "type": "string",
+                "pattern": "^z[1-9A-HJ-NP-Za-km-z]+$"
+              }
+            }
+          }
         }
       }
     },

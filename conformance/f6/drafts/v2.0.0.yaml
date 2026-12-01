@@ -1,26 +1,4 @@
-# F6 release 2.0.0: ex:access goes deprecated in profile 1.1.0 (odrl:read adopted) and retired in profile 2.0.0.
-dsl: alexandria.profiles/v1
-kind: OdrlProfile
-profile:
-  id: https://example.com/odrl/profile/f6
-  version: 1.1.0
-  title: { en: F6 demo policies }
-  publisher: GING-DIT, Universidad Politécnica de Madrid
-  license: https://creativecommons.org/licenses/by/4.0/
-  base_url: https://example.com/odrl/profile/f6
-namespaces:
-  ex: https://example.com/ns/f6#
-adopted:
-  actions: [odrl:read]
-terms:
-  - id: access
-    kind: action
-    included_in: odrl:use
-    label: { en: Access }
-    definition: { en: To access the asset. }
-    status: deprecated
-    replaced_by: odrl:read
----
+# F6 release 2.0.0: profile 2.0.0 adopts odrl:read and retires ex:access, deprecated since 1.0.0.
 dsl: alexandria.profiles/v1
 kind: OdrlProfile
 profile:

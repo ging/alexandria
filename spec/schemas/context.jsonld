@@ -6,7 +6,17 @@
     "id": "@id",
     "type": "@type",
     "Namespace": "avh:Namespace",
-    "Steward": "avh:Steward",
+    "Steward": {
+      "@id": "avh:Steward",
+      "@context": {
+        "iss": {
+          "@id": "avh:issuer"
+        },
+        "sub": {
+          "@id": "avh:subject"
+        }
+      }
+    },
     "Vocabulary": "avh:Vocabulary",
     "Revision": "avh:Revision",
     "VersionRecord": "avh:VersionRecord",
@@ -127,12 +137,6 @@
     "created_by": {
       "@id": "avh:createdBy"
     },
-    "iss": {
-      "@id": "avh:issuer"
-    },
-    "sub": {
-      "@id": "avh:subject"
-    },
     "label": {
       "@id": "avh:label"
     },
@@ -169,6 +173,31 @@
     "line": {
       "@id": "avh:line",
       "@type": "xsd:integer"
+    },
+    "slots": {
+      "@id": "avh:slots",
+      "@container": "@set"
+    },
+    "obligation": {
+      "@id": "avh:obligation"
+    },
+    "valid": {
+      "@id": "avh:valid",
+      "@type": "xsd:boolean"
+    },
+    "findings": {
+      "@id": "avh:finding",
+      "@container": "@set"
+    },
+    "suggested_version": {
+      "@id": "avh:suggestedVersion"
+    },
+    "required_bump": {
+      "@id": "avh:requiredBump"
+    },
+    "bump_reasons": {
+      "@id": "avh:bumpReason",
+      "@container": "@set"
     }
   }
 }

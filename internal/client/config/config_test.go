@@ -179,3 +179,11 @@ func TestPostgresDatabaseInNodeLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestDeployRuleSeedIsTheDefaultRuleSet(t *testing.T) {
+	seed, err1 := os.ReadFile("../../../deploy/rules.seed.json")
+	spec, err2 := os.ReadFile("../../../spec/examples/rules.json")
+	if err1 != nil || err2 != nil || string(seed) != string(spec) {
+		t.Fatal("deploy/rules.seed.json differs from the default rule set in spec/examples/rules.json")
+	}
+}

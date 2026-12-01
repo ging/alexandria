@@ -54,7 +54,7 @@ func manifestSignatureInvalid(t *testing.T) []string {
 	_ = json.Unmarshal(raw, &doc)
 	orig := ni.Digest(vers(doc)[0].(map[string]any)["manifest"].(string))
 	f, _ := c.Hub.Package(orig)
-	f.Manifest = bytes.Replace(f.Manifest, []byte(`"role":"other"`), []byte(`"role":"shacl"`), 1)
+	f.Manifest = bytes.Replace(f.Manifest, []byte(`"obligation":"mandatory"`), []byte(`"obligation":"recommended"`), 1)
 	bad := ni.Sum(f.Manifest)
 	c.Hub.PackageHook = func(d ni.Digest) (pkgv.Files, bool) { return f, d == bad }
 	forge(t, s, c, func(d map[string]any) { vers(d)[0].(map[string]any)["manifest"] = string(bad) })
@@ -64,12 +64,12 @@ func manifestSignatureInvalid(t *testing.T) []string {
 // contextNotInPackage sends a message whose @context is not declared by the package of a SHACL slot.
 func contextNotInPackage(t *testing.T) []string {
 	s := hub(t)
-	doc := []byte(`{"version":"1.0.0","slots":[{"slot":"odrl","obligation":"mandatory","applies_to":["policy_intake"]}],"files":[{"path":"odrl/shapes.ttl","media_type":"text/turtle","role":"shacl","slot":"odrl","applies_to":["policy_intake"],"content":"@prefix sh: <http://www.w3.org/ns/shacl#> ."}]}`)
+	doc := []byte(`{"version":"1.0.0","profiles":["https://example.com/odrl/profile/f6"],"slots":[{"slot":"odrl","obligation":"mandatory","applies_to":["policy_intake"]}],"files":[{"path":"odrl/shapes.ttl","media_type":"text/turtle","role":"shacl","slot":"odrl","applies_to":["policy_intake"],"content":"@prefix sh: <http://www.w3.org/ns/shacl#> ."}]}`)
 	s.Publish(t, "2026-09-01T10:00:00Z", doc, app.ApproveOptions{})
 	s.Clock.Set("2026-09-10T00:00:00Z")
 	c := testkit.NewClient(t, s)
 	c.SyncNow(t)
-	body := []byte(`{"@context":"https://evil.example/ctx.jsonld","@type":"ContractRequestMessage","providerPid":"urn:uuid:p-1"}`)
+	body := []byte(`{"@context":"https://evil.example/ctx.jsonld","@type":"ContractRequestMessage","providerPid":"urn:uuid:p-1","offer":{}}`)
 	return []string{testkit.BodyCode(c.Send(cdomain.DSPIngress, "POST", testkit.ContractRequestPath, body).Body)}
 }
 
@@ -125,4 +125,21 @@ func clockSkew(t *testing.T) []string {
 // appRequest converts a domain request into an app request.
 func appRequest(r cdomain.Request) *capp.Request {
 	return &capp.Request{Listener: r.Listener, Method: r.Method, Path: r.Path, Body: r.Body}
+}
+
+// shaclWarning publishes an odrl slot whose shapes warn on any providerPid and sends a message that carries one.
+func shaclWarning(t *testing.T) []string {
+	s := hub(t)
+	shapes := `@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <https://example.com/ns/w#> . ex:S a sh:NodeShape ; sh:targetClass ex:ContractRequestMessage ; sh:property [ sh:path ex:providerPid ; sh:maxCount 0 ; sh:severity sh:Warning ; sh:message \"providerPid is deprecated\" ] .`
+	ctx := `{"@context":{"ex":"https://example.com/ns/w#","ContractRequestMessage":"ex:ContractRequestMessage","providerPid":"ex:providerPid"}}`
+	doc := []byte(`{"version":"1.0.0","profiles":["https://example.com/odrl/profile/w"],"slots":[{"slot":"odrl","obligation":"mandatory","applies_to":["policy_intake"]}],"files":[` +
+		`{"path":"odrl/shapes.ttl","media_type":"text/turtle","role":"shacl","slot":"odrl","applies_to":["policy_intake"],"content":"` + shapes + `"},` +
+		`{"path":"odrl/context.jsonld","media_type":"application/ld+json","role":"context","slot":"odrl","url":"https://example.com/w/context.jsonld","content":` + ctx + `}]}`)
+	s.Publish(t, "2026-09-01T10:00:00Z", doc, app.ApproveOptions{})
+	s.Clock.Set("2026-09-10T00:00:00Z")
+	c := testkit.NewClient(t, s)
+	c.SyncNow(t)
+	body := []byte(`{"@context":"https://example.com/w/context.jsonld","@type":"ContractRequestMessage","providerPid":"urn:uuid:p-1","offer":{}}`)
+	c.Send(cdomain.DSPIngress, "POST", testkit.ContractRequestPath, body)
+	return c.Events.Codes()
 }

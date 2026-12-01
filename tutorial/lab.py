@@ -843,13 +843,15 @@ class AlexandriaLab:
         self._server_proc: subprocess.Popen[bytes] | None = None
         self._log_handles: list[Any] = []
 
-    def set_clock(self, rfc3339_instant: str, *, silent: bool = False) -> None:
-        """Advances or sets the shared file clock used by fake-idp, alexandria-server, and alexandria-client."""
+    def set_clock(self, rfc3339_instant: str, *, silent: bool = False, sync: bool = False) -> None:
+        """Advances or sets the shared file clock; with sync=True it also waits until the client holds a listing valid at the new instant."""
         prev = self._current_clock
         self._current_clock = rfc3339_instant
         tmp = self.clock_file.with_suffix(".tmp")
         tmp.write_text(rfc3339_instant + "\n", encoding="utf-8")
         os.replace(tmp, self.clock_file)
+        if sync:
+            self.wait_fresh()
         if not silent:
             plain = f"🕒 Clock updated → {rfc3339_instant}"
             prev_html = (
@@ -954,6 +956,8 @@ class AlexandriaLab:
             "tls": {"cert": "file:hub.crt", "key": "file:hub-tls.key"},
             "compiler": self.compiler,
             "clock_skew": self.clock_skew,
+            # Vendored profile copies (DSP 2025-1, DCAT-AP …) for bindings with source: vendored.
+            "vendor_dir": f"file:{self.root / 'deploy' / 'vendor'}",
         }
         if self.lifecycle is not None:
             cfg["lifecycle"] = self.lifecycle
@@ -978,12 +982,12 @@ class AlexandriaLab:
         self._server_proc = p
         self._wait_url(f"{self.hub_url}/v1/namespaces")
 
-        # Extract auto-derived did:key from server startup banner.
+        # Extract the hub DID from the structured startup log (text "hub_did=did:..." or JSON "hub_did":"did:...").
         deadline = time.time() + 3.0
         while time.time() < deadline and not self.hub_did:
             log_fh.flush()
             txt = self.server_log_file.read_text(encoding="utf-8", errors="replace")
-            m = re.search(r"\bas\s+(did:\S+)", txt)
+            m = re.search(r'hub_did"?\s*[=:]\s*"?(did:[A-Za-z0-9:%._-]+)', txt)
             if m:
                 self.hub_did = m.group(1)
                 break
@@ -1104,6 +1108,20 @@ class AlexandriaLab:
         raise TimeoutError(
             f"alexandria-client did not sync listing valid_from={expected_valid_from!r}; last /status={last_status}"
         )
+
+    def wait_fresh(self, timeout: float = 10.0) -> dict[str, Any]:
+        """Polls GET /status until the client accepted a listing still valid at the lab clock (the client syncs within a second of a jump)."""
+        deadline = time.time() + timeout
+        last_status: dict[str, Any] = {}
+        while time.time() < deadline:
+            code, _, data = http_request("GET", f"{self.admin_url}/status", verbose=False)
+            if code == 200 and isinstance(data, dict):
+                last_status = data
+                listing = data.get("last_accepted_listing") or {}
+                if listing.get("valid_from", "") <= self._current_clock < listing.get("valid_until", ""):
+                    return data
+            time.sleep(0.12)
+        raise TimeoutError(f"alexandria-client holds no listing valid at {self._current_clock}; last /status={last_status}")
 
     def read_events(self) -> list[dict[str, Any]]:
         """Reads all JSONL events emitted by alexandria-client so far."""

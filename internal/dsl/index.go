@@ -10,15 +10,14 @@ import (
 
 // Entry is one term of a profile, created or adopted.
 type Entry struct {
-	IRI         string
-	CURIE       string
-	Alias       string
-	Kind        string
-	Status      string
-	Created     *Term
-	Signature   *Signature
-	Enforcement *Enforcement
-	Ptr         string
+	IRI       string
+	CURIE     string
+	Alias     string
+	Kind      string
+	Status    string
+	Created   *Term
+	Signature *Signature
+	Ptr       string
 }
 
 // Index is the resolved view of a profile.
@@ -32,18 +31,18 @@ type Index struct {
 	prefixes map[string]string
 }
 
-// NewIndex builds the index of a profile document and reports N2 naming findings.
+// NewIndex builds the index of a profile document and reports structure naming findings.
 func NewIndex(d *Document, fs *Findings) *Index {
 	p := d.Odrl
 	ix := &Index{P: p, Doc: d, byIRI: map[string]*Entry{}, prefixes: map[string]string{}}
 	for k, v := range Reserved {
 		ix.prefixes[k] = v
 	}
-	ix.Prefix = firstPrefix(d, p.Namespaces)
+	ix.Prefix = termPrefix(d, p, fs)
 	for k, v := range p.Namespaces {
 		ix.prefixes[k] = v
 		if p.Profile.ID == v || p.Profile.ID+"#" == v || p.Profile.ID+"/" == v {
-			fs.add(d, "N2", Error, CodeProfileIDIsNamespace, "/namespaces/"+k, "profile id %s must not be the namespace %s", p.Profile.ID, v)
+			fs.add(d, PhaseStructure, Error, CodeProfileIDIsNamespace, "/namespaces/"+k, "profile id %s must not be the namespace %s", p.Profile.ID, v)
 		}
 	}
 	ix.TermNS = p.Namespaces[ix.Prefix]
@@ -52,10 +51,10 @@ func NewIndex(d *Document, fs *Findings) *Index {
 		ptr := "/terms/" + itoa(i)
 		e := &Entry{
 			IRI: ix.TermNS + t.ID, CURIE: ix.Prefix + ":" + t.ID, Alias: t.ID, Kind: t.Kind, Status: t.State(),
-			Created: t, Signature: t.Signature, Enforcement: t.Enforcement, Ptr: ptr,
+			Created: t, Signature: t.Signature, Ptr: ptr,
 		}
 		if _, dup := ix.byIRI[e.IRI]; dup {
-			fs.add(d, "N2", Error, CodeTermDupID, ptr+"/id", "term id %s is repeated", t.ID)
+			fs.add(d, PhaseStructure, Error, CodeTermDupID, ptr+"/id", "term id %s is repeated", t.ID)
 			continue
 		}
 		ix.add(e)
@@ -65,19 +64,19 @@ func NewIndex(d *Document, fs *Findings) *Index {
 			ptr := "/adopted/" + cat + "/" + itoa(i)
 			iri, ok := ix.Expand(a.Term)
 			if !ok {
-				fs.add(d, "N2", Error, CodePrefixUndeclared, ptr, "prefix of %s is not declared", a.Term)
+				fs.add(d, PhaseStructure, Error, CodePrefixUndeclared, ptr, "prefix of %s is not declared", a.Term)
 				continue
 			}
 			if _, dup := ix.byIRI[iri]; dup {
-				fs.add(d, "N2", Error, CodeTermAdoptedCollision, ptr, "%s is both created and adopted, or adopted twice", a.Term)
+				fs.add(d, PhaseStructure, Error, CodeTermAdoptedCollision, ptr, "%s is both created and adopted, or adopted twice", a.Term)
 				continue
 			}
-			if (a.Signature != nil || a.Enforcement != nil) && cat != "left_operands" {
-				fs.add(d, "N2", Error, CodeSchema, ptr, "signature and enforcement are only allowed on adopted left_operands")
+			if a.Signature != nil && cat != "left_operands" {
+				fs.add(d, PhaseStructure, Error, CodeSchema, ptr, "a signature is only allowed on adopted left_operands")
 			}
 			ix.add(&Entry{
 				IRI: iri, CURIE: a.Term, Alias: localName(a.Term), Kind: categoryKind[cat], Status: "active",
-				Signature: a.Signature, Enforcement: a.Enforcement, Ptr: ptr,
+				Signature: a.Signature, Ptr: ptr,
 			})
 		}
 	}
@@ -91,12 +90,15 @@ func (ix *Index) add(e *Entry) {
 	ix.byIRI[e.IRI] = e
 }
 
-// checkAliases forbids two terms with the same compact alias, which the context could not tell apart.
+// checkAliases forbids two terms with the same compact alias, which the context could not tell apart; right operands get no alias.
 func (ix *Index) checkAliases(fs *Findings) {
 	seen := map[string]*Entry{}
 	for _, e := range ix.Entries {
+		if e.Kind == "right_operand" {
+			continue
+		}
 		if o, ok := seen[e.Alias]; ok {
-			fs.add(ix.Doc, "N2", Error, CodeAliasCollision, e.Ptr, "%s and %s share the compact alias %q", o.CURIE, e.CURIE, e.Alias)
+			fs.add(ix.Doc, PhaseStructure, Error, CodeAliasCollision, e.Ptr, "%s and %s share the compact alias %q", o.CURIE, e.CURIE, e.Alias)
 			continue
 		}
 		seen[e.Alias] = e
@@ -149,16 +151,26 @@ func (ix *Index) Signed() []*Entry {
 // Token returns the directory name of the profile: the last segment of its id.
 func (ix *Index) Token() string { return lastSegment(ix.P.Profile.ID) }
 
-// firstPrefix returns the namespace prefix declared first in the source, which is the term namespace.
-func firstPrefix(d *Document, ns map[string]string) string {
-	best, line := "", 0
-	for k := range ns {
-		l := d.Lines["/namespaces/"+escapePtr(k)]
-		if best == "" || l < line || (l == line && k < best) {
-			best, line = k, l
+// termPrefix returns profile.term_prefix, or the only declared prefix; it is required when several prefixes are declared.
+func termPrefix(d *Document, p *OdrlProfile, fs *Findings) string {
+	if tp := p.Profile.TermPrefix; tp != "" {
+		if _, ok := p.Namespaces[tp]; !ok {
+			fs.add(d, PhaseStructure, Error, CodeTermPrefixRequired, "/profile/term_prefix", "term_prefix %s is not a prefix of namespaces", tp)
+		}
+		return tp
+	}
+	if len(p.Namespaces) == 1 {
+		for k := range p.Namespaces {
+			return k
 		}
 	}
-	return best
+	keys := make([]string, 0, len(p.Namespaces))
+	for k := range p.Namespaces {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	fs.add(d, PhaseStructure, Error, CodeTermPrefixRequired, "/namespaces", "namespaces declares %d prefixes (%s); profile.term_prefix must say which one names the terms", len(keys), strings.Join(keys, ", "))
+	return keys[0]
 }
 
 // localName returns the part of a CURIE after the colon.

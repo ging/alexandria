@@ -75,7 +75,7 @@ Revisions are dereferenceable at `/pub/{ns}/vocab/{name}/r/{n}`; `/pub/{ns}/voca
 ```
 
 - **Drafts** are editable under optimistic concurrency: `PUT` requires `If-Match` (`428` without it, `412` when stale).
-- **Validation** runs levels `N1`–`N5` plus the `LIFECYCLE_*` invariants and reports one problem per finding (`REQ-HUB-001`).
+- **Validation** runs the compiler phases `syntax`, `structure`, `resolution`, `evolution` and `artifacts` plus the Hub-context checks (`BUNDLE_WITHOUT_SPACE`, `SPACE_BASE_URL_MISMATCH`, `PROFILE_BASE_URL_MISMATCH`) and reports one problem per finding (`REQ-HUB-001`, `REQ-HUB-034`).
 - **Candidates** are immutable: artefacts, diff, class and planned dates never change, and `approve` or `reject` are only possible from `open` (`REQ-HUB-002`).
 - **Approval** runs its steps in order; a failure leaves nothing visible (`REQ-HUB-004`, `RELEASE_ABORTED`).
 
@@ -134,7 +134,7 @@ Three documents are W3C Verifiable Credentials 2.0 with a Data Integrity proof o
 | `VersionRecord` | One version with its dates and manifest digest | `GET /v1/namespaces/{ns}/versions/{version}` |
 | `PackageManifest` | Lifecycle parameters, profiles and files of a package | `/pub/packages/{digest}/manifest.json` |
 
-- The issuer is the hub DID: by default the `did:key` of the signing key, or a configured `did:web` (`DP-5`). The hub never signs with a key that is not an `assertionMethod` of its own DID document (`REQ-HUB-015`, `SIGNER_KEY_NOT_PUBLISHED`).
+- The issuer is the hub DID: `did:web` in production, served by the hub itself at `/.well-known/did.json` with the active key and the rotated keys listed in `signing.retained_keys` (`REQ-HUB-032`, `REQ-HUB-033`); `did:key` only in laboratory mode. The hub never signs with a key that is not an `assertionMethod` of its own DID document (`REQ-HUB-015`, `SIGNER_KEY_NOT_PUBLISHED`).
 - A **listing** is issued whenever dates change and at least every `ttl / 2`, with `sequence + 1` and a validity of `ttl` (`REQ-HUB-008`). Each namespace has its own sequence.
 - `versions[]` contains the versions that are `Scheduled`, `Published` or `Deprecated`, plus every revoked version (`REQ-HUB-009`).
 - Listing and records are served with `Cache-Control: no-cache` (`REQ-HUB-012`).

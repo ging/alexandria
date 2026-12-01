@@ -3,7 +3,7 @@ kind: OdrlProfile
 
 profile:
   id: https://example.com/odrl/profile/colors
-  version: 0.1.0
+  version: 1.0.0
   title:
     en: Color Labels ODRL Profile
     es: Perfil ODRL de etiquetas de color
@@ -40,10 +40,6 @@ terms:
       value_kind: iri
       values: [col:red, col:green, col:blue, col:yellow]
       operators: [eq, neq]
-    enforcement:
-      cedar_path: context.color
-      pdp_level: PDP-4
-      eval_timing: once
 
   - id: red
     kind: right_operand

@@ -85,7 +85,7 @@ func (r *Release) steps(ns string, c domain.Candidate, o ApproveOptions, recs []
 	iri := r.d.nsIRI(ns)
 	subject := pkgv.Manifest{
 		ID: iri + "/versions/" + c.Version.String() + "/manifest", Namespace: iri, Version: c.Version.String(),
-		Lifecycle: c.Params, Profiles: c.Package.Profiles, Files: c.Package.Entries,
+		Lifecycle: c.Params, Profiles: c.Package.Profiles, Slots: c.Package.Slots, Files: c.Package.Entries,
 	}
 	manifest, err := r.keys.Sign(r.d.unsigned(vc.TypePackageManifest, pInstant, nil, subject), pInstant)
 	if err != nil {

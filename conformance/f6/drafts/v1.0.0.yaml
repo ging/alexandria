@@ -1,4 +1,4 @@
-# F6 release 1.0.0 of the demo space: the policy slot admits odrl:use and ex:access.
+# F6 release 1.0.0 of the demo space: the policy slot admits odrl:use and ex:access, deprecated from the start in favour of odrl:read.
 dsl: alexandria.profiles/v1
 kind: OdrlProfile
 profile:
@@ -16,6 +16,8 @@ terms:
     included_in: odrl:use
     label: { en: Access }
     definition: { en: To access the asset. }
+    status: deprecated
+    replaced_by: odrl:read
 ---
 dsl: alexandria.profiles/v1
 kind: SpaceProfile

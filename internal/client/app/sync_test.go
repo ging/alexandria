@@ -165,7 +165,7 @@ func TestT_CLI_006_S9ManifestAlteredAndRedigested(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Manifest = bytes.Replace(f.Manifest, []byte(`"role":"other"`), []byte(`"role":"shacl"`), 1)
+	f.Manifest = bytes.Replace(f.Manifest, []byte(`"obligation":"mandatory"`), []byte(`"obligation":"recommended"`), 1)
 	bad := ni.Sum(f.Manifest)
 	c.Hub.PackageHook = func(d ni.Digest) (pkgv.Files, bool) { return f, d == bad }
 	forge(t, s, c, func(d map[string]any) { versions(d)[0].(map[string]any)["manifest"] = string(bad) })

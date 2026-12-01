@@ -1,5 +1,5 @@
 // Package app implements the Authoring use case: drafts with optimistic concurrency, validation and proposal of frozen candidates.
-// Candidates copy the compiled artefacts so later draft edits never change them (REQ-HUB-001, REQ-HUB-002, REQ-HUB-018, REQ-HUB-019).
+// Candidates copy the compiled artefacts so later draft edits never change them (REQ-HUB-001, REQ-HUB-002, REQ-HUB-018, REQ-HUB-019, REQ-HUB-035).
 package app
 
 import (
@@ -183,17 +183,24 @@ func (a *Authoring) check(ns string, doc []byte, level int) error {
 	return nil
 }
 
-// context returns the namespace IRI, latest published version and its source, and the vocabulary reader of ns.
+// context returns the namespace IRI and /pub root, latest published version and its source, and the vocabulary reader of ns.
 func (a *Authoring) context(ns string) (CompileContext, error) {
 	_, rels, err := a.d.records(ns)
 	if err != nil {
 		return CompileContext{}, err
 	}
-	ctx := CompileContext{Namespace: a.d.nsIRI(ns), Vocab: func(iri string) ([]byte, error) { return a.reader.ByIRI(ns, iri) }}
+	ctx := CompileContext{Namespace: a.d.nsIRI(ns), Pub: a.d.pubIRI(ns), Vocab: func(iri string) ([]byte, error) { return a.reader.ByIRI(ns, iri) }}
+	var latest domain.Release
 	for _, r := range rels {
 		v := r.Record.Version
 		if ctx.Latest == nil || semver.Less(*ctx.Latest, v) {
-			ctx.Latest, ctx.Previous = &v, r.Source
+			ctx.Latest, ctx.Previous, latest = &v, r.Source, r
+		}
+	}
+	if ctx.Latest != nil {
+		ctx.PreviousDigests = map[string]string{}
+		for _, e := range latest.Entries {
+			ctx.PreviousDigests[e.Path] = e.Digest.Hex()
 		}
 	}
 	return ctx, nil

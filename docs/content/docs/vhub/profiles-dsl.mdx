@@ -1,47 +1,48 @@
 ---
 title: "alexandria.profiles/v1 Language & Compiler"
-description: Complete reference for authoring OdrlProfile and SpaceProfile YAML files, N1–N5 validation, and compiling artifacts with alexandriac.
+description: Reference for authoring OdrlProfile and SpaceProfile YAML files, the five compilation phases, and compiling artifacts with alexandriac (specification 0.4).
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
-import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
 
 # Profile Language (`alexandria.profiles/v1`) & `alexandriac` Compiler
 
-A sovereign dataspace is built on a **stack of specifications** (ODRL, DCAT-AP, DSP, DCP). Each base specification leaves extension points (**slots**), and a dataspace authority constrains those slots with **bindings**: which profile governs the slot, at which version, with what obligation (`mandatory` or `recommended`), and at which validation gate (`policy_intake`, `dsp_message`, `catalog_entry`, `agreement_admission`).
+A data space is built on a **stack of specifications** (ODRL, DCAT-AP, DSP, DCP). Each leaves extension points (**slots**), and the authority narrows them with **bindings**: which profile governs the slot, at which version, with which obligation (`mandatory`, `recommended`, `optional`) and at which validation **gate** (`policy_intake`, `dsp_message`, `catalog_entry`).
 
-In Alexandria, authorities write that stack in YAML (`dsl: alexandria.profiles/v1`), and **`alexandriac`** (or `alexandria-server` with `"compiler": "dsl"`) compiles all validation artifacts deterministically on the fly.
+Authorities write that stack in YAML (`dsl: alexandria.profiles/v1`); **`alexandriac`**, or the Hub with `"compiler": "dsl"` (the default), compiles every validation artifact deterministically.
+
+<Callout type="info">
+The normative text is *Profile Language — Specification 0.4* (`docs/internal/spec/profile-language-0.4.md`). This page is a practical summary.
+</Callout>
 
 ---
 
 ## 1. CLI Usage (`cmd/alexandriac`)
 
 ```bash
-# Build the CLI compiler
 go build -o bin/alexandriac ./cmd/alexandriac
 
-# Validate one or more YAML documents (prints N1–N5 findings and exits 1 on errors)
+# Validate (prints findings, exits 1 on errors)
 bin/alexandriac validate internal/dsl/testdata/colors.profile.yaml
 
-# Compile artifacts into an output directory (-o)
+# Compile a profile on its own
 bin/alexandriac compile -o out internal/dsl/testdata/colors.profile.yaml
 
-# Compile a full SpaceProfile bundle with vendored profiles and N4 previous-release checks
-bin/alexandriac compile -o out -vendor vendor/ -previous release-1.0.0.yaml release-2.0.0.yaml
+# Compile a space bundle with vendored profiles, checked against the previous release
+bin/alexandriac compile -o out -vendor deploy/vendor -previous release-1.0.0.yaml -previous-lock out-1.0.0/space/space-lock.json release-2.0.0.yaml
 ```
 
-### Flags
-- **`validate`:** Runs `N1`–`N5` validation and prints findings in the format `<severity> <CODE> <doc>#<n>:<line> <json-pointer> <message>`. Exits with code `1` if any errors exist.
-- **`compile`:** Runs `validate` and writes all generated profile and space artifacts into `-o <dir>`.
-- **`-previous <file.yaml>` (repeatable):** Supplies the YAML sources of the previous release so `N4` can verify SemVer bump rules and `active -> deprecated -> retired` term transitions.
-- **`-vendor <dir>`:** Directory containing local copies of `vendored` profiles (`<slot>/<version>/vendor.json` plus its referenced artifact files).
+- **`validate`** prints `<severity> <CODE> <doc>#<n>:<line> <json-pointer> <message>` and exits `1` on errors.
+- **`compile`** also writes the artifacts and `space/space-lock.json` (informative: resolved bindings and SHA-256 of every artifact; not part of a Hub package).
+- **`-previous <file.yaml>`** (repeatable) gives the sources of the previous release to the `evolution` phase.
+- **`-previous-lock <space-lock.json>`** gives the previous artifact digests, so a vendored copy changed under the same version is rejected (`VENDORED_CONTENT_CHANGED`).
+- **`-vendor <dir>`** is the vendor directory: `<slot>/<version>/vendor.json` plus the files it lists.
 
 ---
 
 ## 2. Document Kinds
 
 ### `kind: OdrlProfile`
-Defines an ODRL policy vocabulary profile, including namespaces, adopted ODRL 2.2 terms, custom terms (`action`, `left_operand`, `right_operand`), and operand signatures:
 
 ```yaml
 dsl: alexandria.profiles/v1
@@ -49,26 +50,20 @@ kind: OdrlProfile
 
 profile:
   id: https://example.com/odrl/profile/colors
-  version: 0.1.0
-  title:
-    en: Color Labels ODRL Profile
-    es: Perfil ODRL de etiquetas de color
-  description:
-    en: ODRL profile for applying colour labels to assets.
+  version: 1.0.0                # ≥ 1.0.0; may be omitted inside a space bundle (inherits space.version)
+  title: { en: Color Labels ODRL Profile }
   publisher: GING-DIT, Universidad Politécnica de Madrid
   license: https://creativecommons.org/licenses/by/4.0/
   base_url: https://example.com/odrl/profile/colors
+  # term_prefix: col            # required when namespaces declares more than one prefix
 
 namespaces:
   col: https://example.com/ns/colors#
 
 adopted:
-  actions: [odrl:read]
   left_operands:
     - term: odrl:dateTime
-      signature:
-        datatype: xsd:dateTime
-        operators: [eq, lt, lteq, gt, gteq]
+      signature: { datatype: xsd:dateTime, operators: [eq, lt, lteq, gt, gteq] }
 
 terms:
   - id: putColor
@@ -76,8 +71,6 @@ terms:
     included_in: odrl:use
     label: { en: Put color }
     definition: { en: To assign a colour label to the Asset. }
-    status: active          # active (default) | deprecated | retired
-    # replaced_by: odrl:read # required when deprecated or retired
 
   - id: color
     kind: left_operand
@@ -85,90 +78,80 @@ terms:
     definition: { en: The colour label assigned by the action. }
     signature:
       value_kind: iri
-      values: [col:red, col:green, col:blue, col:yellow]
+      scheme: col:Primary        # expands to the right operands that declare in_scheme col:Primary
       operators: [eq, neq]
 
   - id: red
     kind: right_operand
     label: { en: Red }
-    definition: { en: The colour red (#FF0000). }
+    definition: { en: The colour red. }
+    in_scheme: [col:Primary]
 
 rules:
-  actions: closed           # closed | open
+  actions: closed
 ```
 
 ### `kind: SpaceProfile`
-Binds the dataspace slots (`odrl`, `dcat`, `dsp`, `dcp`) to concrete profiles (`source: internal` or `source: vendored`) and configures the dataspace's lifecycle parameters:
 
 ```yaml
 dsl: alexandria.profiles/v1
 kind: SpaceProfile
 
 space:
-  id: https://example.com/spaces/demo
+  id: https://example.com/spaces/demo   # fixed by the first release of the namespace
   version: 1.0.0
   title: { en: Demo Data Space }
   operator: https://example.com/party/demo-authority
-  base_url: https://example.com/spaces/demo
+  base_url: https://hub.example.com/pub/demo   # on the Hub origin it must be {hub}/pub/{ns}
 
 lifecycle:
   grace_window: P30D
-  propagation_window: P2D
-  clock_skew: PT5S
-  lease_margin: PT10S
-  max_concurrent_versions: 2
-  freshness:
-    ttl: PT24H
-    max_staleness: P7D
-  degraded:
-    policy_intake: continue
-    dsp_message: continue
-    catalog_entry: continue
+  degraded: { policy_intake: continue, dsp_message: continue, catalog_entry: continue }
 
 bindings:
   - slot: odrl
     profile: https://example.com/odrl/profile/colors
-    source: internal
-    version: "=0.1.0"
+    source: internal             # no version range: the bundle holds exactly one release
     obligation: mandatory
     conformance:
       - { role: json-schema, applies_to: policy_intake }
       - { role: shacl, applies_to: policy_intake }
+  - slot: dsp
+    profile: https://w3id.org/dspace/2025/1
+    source: vendored
+    version: "=2025-1"
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: dsp_message }
 ```
 
 ---
 
 ## 3. Generated Artifacts
 
-Compiling an `OdrlProfile` and `SpaceProfile` produces deterministic, byte-reproducible artifacts:
-
-| Artifact Path | Manifest Role | Description |
+| Artifact path | Package role | Content |
 |:---|:---|:---|
-| `profiles/odrl/<token>/<ver>/vocab.ttl` | `vocabulary` | OWL/SKOS ontology, SKOS collections, terms (§8.5), and reified constraint signatures (§9.3). |
-| `profiles/odrl/<token>/<ver>/context.jsonld` | `mapping` | JSON-LD `@context` mapping every term alias to its full IRI (with mandatory `url` per `D-PVP-1`). |
-| `profiles/odrl/<token>/<ver>/shapes.ttl` | `shacl` | W3C SHACL shapes (§13.3): closed action lists, `sh:Warning` shapes for `deprecated` terms, and one constraint shape per `left_operand` signature. |
-| `profiles/odrl/<token>/<ver>/schema.json` | `json-schema` | Self-contained JSON Schema Draft 2020-12 over compact ODRL `Offer`/`Agreement` payloads (validates declared `profile`, allowed actions, atomic and logical `and`/`or`/`xone` constraints, and per-signature operators/values). |
+| `profiles/odrl/<token>/<ver>/vocab.ttl` | `other` | OWL/SKOS ontology, collections, terms, `skos:inScheme`, reified signatures |
+| `profiles/odrl/<token>/<ver>/context.jsonld` | `context` (with `url`) | One alias per term except right operands |
+| `profiles/odrl/<token>/<ver>/shapes.ttl` | `shacl` | SHACL Core shapes: declared profile, closed lists, deprecation warnings, one shape per signature |
+| `profiles/odrl/<token>/<ver>/schema.json` | `json-schema` | Self-contained Draft 2020-12 schema over the compact `Offer`/`Agreement` |
+| `profiles/odrl/<token>/<ver>/prof.ttl`, `spec.html` | `other` | PROF manifest (versioned links) and readable specification |
+| `space/prof.ttl`, `space/spec.html`, `space/shacl-union.ttl` | `other` | Space PROF manifest, bindings table, SHACL of mandatory bindings by gate |
 
-<Callout type="info">
-For temporal signatures (`xsd:dateTime`, `xsd:date`, `xsd:time`), both generated `schema.json` and `shapes.ttl` accept **RDF typed literals** (`{"@value": "2023-12-31T06:00Z", "@type": "...#dateTime"}`) **and** compact **DSP 2025-1** ISO-8601 strings (`"2023-12-31T06:00Z"`).
-</Callout>
-| `profiles/odrl/<token>/<ver>/prof.ttl` & `spec.html` | `prof`, `specification` | W3C PROF manifest and human-readable HTML specification. |
-| `space/prof.ttl` & `space/spec.html` | `prof`, `specification` | Space-level W3C PROF manifest and HTML specification. |
-| `space/shacl-union.ttl` | `shacl-union` | Combined SHACL shapes across all `mandatory` bindings per gate. |
-| `space/space-lock.json` | *(package lock)* | Records resolved binding versions, obligations, artifact SHA-256 digests, gates, `lifecycle` parameters, and `profiles` for `alexandria-client`. |
+On a Hub, a profile whose `base_url` is on the Hub origin must use `{hub}/pub/{ns}/profiles/odrl/{token}`; the Hub then serves `…/{token}/context.jsonld` (303 to the version in force) and `…/{token}/{profileVersion}/{file}`.
 
 ---
 
-## 4. Five-Stage Validation Pipeline (`N1`–`N5`)
+## 4. Compilation Phases
 
-| Level | Checks Performed | Example Finding Codes |
-|:---:|:---|:---|
-| **N1** | Strict JSON-subset YAML parsing (rejects anchors, aliases, custom tags, and duplicate keys) + embedded JSON Schema Draft 2020-12 (`internal/dsl/schema.json`) with exact source line numbers. | `YAML`, `SCHEMA` |
-| **N2** | Unique term IDs, collision checks against adopted ODRL terms and JSON-LD aliases, declared prefixes, `profile.id != namespace`, §9.4 operator-to-datatype compatibility matrix, `enforcement => signature`, one binding per slot, `mandatory => conformance gate`, acyclic `via`, and `LIFECYCLE_*` invariants. | `DUPLICATE_ID`, `ALIAS_COLLISION`, `SIG_OPERATOR_TYPE`, `ENFORCEMENT_WITHOUT_SIGNATURE`, `VIA_CYCLE`, `LIFECYCLE_*` |
-| **N3** | Verifies adopted terms against ODRL 2.2 (`internal/dsl/odrlvocab.go`) or profiles in the bundle; resolves SemVer ranges (`=`, `^`, `~`); loads `vendored` profiles from `-vendor`; verifies every declared `conformance` role is produced. | `ADOPTED_UNKNOWN`, `BINDING_UNRESOLVED`, `BINDING_BASE_MISMATCH`, `CONFORMANCE_ROLE_MISSING` |
-| **N4** | Cross-release diff against `-previous` (or the prior Hub release): enforces §14 SemVer bump rules (`MAJOR` vs `MINOR`), forbids deleting terms (`TERM_REMOVED`), requires `active -> deprecated -> retired` across releases, and forbids mutating an already-published version. | `TERM_REMOVED`, `TERM_RETIRED_WITHOUT_DEPRECATION`, `NAMESPACE_CHANGED`, `BUMP_TOO_SMALL`, `PROFILE_VERSION_IMMUTABLE` |
-| **N5** | Verifies all generated outputs: valid JSON, self-compiling JSON Schema Draft 2020-12, and well-formed Turtle structure. | `OUTPUT_INVALID` |
+A phase runs only if the previous ones produced no error.
 
-<Callout type="info">
-For the complete engineering review of the `alexandria.profiles/v1` specification (items `R1`–`R15`), see [`PROFILES_DSL.md`](https://github.com/ging/alexandria/blob/feat/vhub-poc/PROFILES_DSL.md) at the repository root.
-</Callout>
+| Phase | Checks | Example codes |
+|:---|:---|:---|
+| `syntax` | YAML restricted to the JSON model; normative schema (removed fields, major version 0) | `YAML`, `SCHEMA` |
+| `structure` | Ids, prefixes, `term_prefix`, signature table, one binding per slot, gates of mandatory bindings, `via`, lifecycle invariants | `TERM_DUP_ID`, `TERM_PREFIX_REQUIRED`, `SIG_OPERATOR_TYPE`, `MANDATORY_UNVERIFIABLE`, `LIFECYCLE_*` |
+| `resolution` | Adopted terms, bindings (internal: exact bundle release; vendored: vendor directory), roles, unbound profiles, scheme members | `ADOPTED_UNKNOWN`, `BINDING_VERSION_MISMATCH`, `PROFILE_UNBOUND`, `SCHEME_EMPTY` |
+| `evolution` | Version bump, stable namespace and `space.id`, deprecation before retirement, no change of meaning, vendored content pinned | `VERSION_BUMP_TOO_LOW`, `TERM_MEANING_CHANGED`, `SPACE_ID_CHANGED`, `VENDORED_CONTENT_CHANGED` |
+| `artifacts` | JSON, schemas, offline contexts, Turtle parsing, SHACL Core only, JSON Schema ↔ SHACL parity, completeness | `OUTPUT_INVALID`, `SHACL_UNSUPPORTED_FEATURE`, `PARITY_MISMATCH` |
+
+The closed catalog is `spec/catalogs/language-codes.tsv`; `conformance/corpus/language/` holds one minimal failing input per code.

@@ -11,6 +11,7 @@
     "0007-unified-wallet-port-and-identityhub-adapter",
     "0008-enriched-domain-models-mutation-queries-and-structured-errors",
     "0009-vhub-poc-decisions-and-open-questions",
-    "0010-vhub-v030-decisions-and-open-questions"
+    "0010-vhub-v030-decisions-and-open-questions",
+    "0011-vhub-v040-specification"
   ]
 }

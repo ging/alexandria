@@ -1,0 +1,73 @@
+# code	emitter	channel	severity	requirement	negative_case
+API_UNAUTHENTICATED	Hub	problem	error	REQ-HUB-017,REQ-HUB-022	POST /v1/namespaces without an Authorization header
+API_FORBIDDEN_ROLE	Hub	problem	error	REQ-HUB-003,REQ-HUB-017,REQ-HUB-023	A steward of namespace a calls :approve in namespace b
+API_PRECONDITION_REQUIRED	Hub, Edge Client	problem	error	REQ-HUB-018,REQ-CLI-028	PUT .../drafts/{id} without If-Match
+API_PRECONDITION_FAILED	Hub, Edge Client	problem	error	REQ-HUB-018,REQ-CLI-028	PUT with an ETag older than the last write
+API_NOT_FOUND	Hub, Edge Client	problem	error	REQ-HUB-019,REQ-CLI-026	GET /v1/namespaces/does-not-exist
+API_INVALID_STATE	Hub	problem	error	REQ-HUB-002	:approve on a candidate already approved
+NS_SLUG_INVALID	Hub	problem	error	REQ-HUB-025	slug "Demo_1", or a reserved slug (_vhub, packages, blobs)
+NS_EXISTS	Hub	problem	error	REQ-HUB-025	Create namespace demo twice
+STEWARD_EXISTS	Hub	problem	error	REQ-HUB-023	Assign the same (iss, sub) twice in one namespace
+VOCAB_NAME_INVALID	Hub	problem	error	REQ-HUB-026	Vocabulary name "My Vocab"
+VOCAB_EXISTS	Hub	problem	error	REQ-HUB-026	Create vocabulary dcat-ap twice in one namespace
+VOCAB_KIND_MISMATCH	Hub	problem	error	REQ-HUB-026	:refresh on a hosted vocabulary
+VOCAB_MEDIA_TYPE_MISMATCH	Hub	problem	error	REQ-HUB-026,REQ-HUB-027	Upload with Content-Type text/turtle to an application/ld+json vocabulary
+VOCAB_UNPARSEABLE	Hub	problem	error	REQ-HUB-026	Upload "{" to an application/schema+json vocabulary
+VOCAB_TOO_LARGE	Hub	problem	error	REQ-HUB-026	Upload a file larger than the configured maximum
+VOCAB_UPSTREAM_FAILED	Hub	problem	error	REQ-HUB-027	:refresh while the upstream answers 500
+BUNDLE_WITHOUT_SPACE	Hub	problem	error	REQ-HUB-001	A draft whose YAML stream holds an OdrlProfile and no SpaceProfile
+SPACE_BASE_URL_MISMATCH	Hub	problem	error	REQ-HUB-034	space.base_url on the Hub origin pointing at /pub/other instead of /pub/{ns}
+PROFILE_BASE_URL_MISMATCH	Hub	problem	error	REQ-HUB-034	profile.base_url on the Hub origin other than /pub/{ns}/profiles/odrl/{token}
+RELEASE_ABORTED	Hub	problem	error	REQ-HUB-004	Blob store write failure in release step 3
+SIGNER_KEY_NOT_PUBLISHED	Hub	problem	error	REQ-HUB-004,REQ-HUB-015	:approve with the active key absent from assertionMethod
+DATES_GRACE_ON_COMPATIBLE	Hub	problem	error	REQ-HUB-005	MINOR version approved with grace_window P10D
+DATES_GRACE_TOO_SHORT	Hub	problem	error	REQ-HUB-005	MAJOR version approved with grace_window P3D and min_grace_window P7D
+DATES_JUSTIFICATION_REQUIRED	Hub	problem	error	REQ-HUB-014	:revoke without justification
+DATES_NON_MONOTONIC	Hub	problem	error	REQ-HUB-006	With 2.0.0 (MAJOR, P30D) in force, approve MAJOR 3.0.0 with grace_window P7D
+DATES_TOO_MANY_VERSIONS	Hub	problem	error	REQ-HUB-006	With max_concurrent_versions 2 and 2.0.0 coexisting with 1.0.0, approve 2.1.0
+DATES_REVOCATION_TOO_EARLY	Hub	problem	error	REQ-HUB-014	revoked_from = R + P1D with propagation_window P2D
+DATES_REVOKE_LEAVES_NO_HEAD	Hub	problem	error	REQ-HUB-014	Revoke the only version in force
+DATES_ALREADY_REVOKED	Hub	problem	error	REQ-HUB-014	Revoke the same version twice
+CONFIG_SCHEMA	Edge Client	startup	error	REQ-CLI-001	Configuration with an unknown root field
+CONFIG_RULES_SEED_UNREADABLE	Edge Client	startup	error	REQ-CLI-001	rules.seed file:///does/not/exist with an empty rule store
+RULES_SCHEMA	Edge Client	problem,startup	error	REQ-CLI-028	Rule without verify.gates
+RULES_DUPLICATE_ID	Edge Client	problem,startup	error	REQ-CLI-028	POST /rules with an existing id
+RULES_DUPLICATE_PRIORITY	Edge Client	problem,startup	error	REQ-CLI-028	Two dsp-ingress rules with priority 100
+RULES_GATE_MESSAGE_MISMATCH	Edge Client	problem,startup	error	REQ-CLI-028	agreement_admission on a ContractRequestMessage rule
+RULES_UPSTREAM_MISSING	Edge Client	problem,startup	error	REQ-CLI-028	Rule on mgmt-ingress without upstreams.management
+SYNC_UNREACHABLE	Edge Client	sync	error	REQ-CLI-004	The Hub does not answer
+SYNC_NAMESPACE_NOT_FOUND	Edge Client	sync	error	REQ-CLI-004	Unknown trust.namespace: the Hub answers 404
+SYNC_MALFORMED	Edge Client	sync	error	REQ-CLI-004,REQ-CLI-034	Listing whose issuer differs from trust.hub_did
+SYNC_SIGNATURE_INVALID	Edge Client	sync	error	REQ-CLI-004,REQ-CLI-024	Listing with one byte of credentialSubject altered
+SYNC_DID_UNRESOLVABLE	Edge Client	sync	error	REQ-CLI-027	First start with did:web, no cache and the DID document unreachable
+DID_KEY_ROTATED	Edge Client	sync	info	REQ-CLI-024	Listing signed with a method absent from the cache but present in the current DID document
+DID_REFRESH_FAILED	Edge Client	sync	info	REQ-CLI-027	Cache older than did_ttl and DID document unreachable
+SYNC_EXPIRED	Edge Client	sync	error	REQ-CLI-004	validUntil before the local instant
+SYNC_ROLLBACK	Edge Client	sync	error	REQ-CLI-004	sequence 417 after accepting 418
+SYNC_SEQUENCE_CONFLICT	Edge Client	sync	error	REQ-CLI-004	sequence 418 with bytes different from the accepted 418
+SYNC_REVOCATION_DROPPED	Edge Client	sync	error	REQ-CLI-004	versions[] without a version that had revoked_from
+SYNC_DATES_CHANGED	Edge Client	sync	error	REQ-CLI-004	enforced_from of 2.0.0 moved one day earlier
+SYNC_DATES_INVALID	Edge Client	sync	error	REQ-CLI-004,REQ-CLI-006	Breaking version with enforced_from − new_content_from = P3D and min_grace_window P7D
+SYNC_MANIFEST_DIGEST_MISMATCH	Edge Client	sync	error	REQ-CLI-006	Listing manifest digest that does not match the served manifest.json
+SYNC_MANIFEST_SIGNATURE_INVALID	Edge Client	sync	error	REQ-CLI-006,REQ-CLI-024	Manifest with one byte altered and the listing digest recomputed
+SYNC_FILE_HASH_MISMATCH	Edge Client	sync	error	REQ-CLI-007	shapes.ttl with one byte altered
+SYNC_FILE_SET_MISMATCH	Edge Client	sync	error	REQ-CLI-007	Package with a file not listed in files[]
+SYNC_INCOHERENT	Edge Client	sync	error	REQ-CLI-007	Manifest version 2.0.1 for listing entry 2.0.0
+CLIENT_NOT_READY	Edge Client	classification	error	REQ-CLI-002	Message before the first synchronisation, rule in enforce
+CLIENT_DEGRADED_REJECT	Edge Client	classification	error	REQ-CLI-018	Degraded state with degraded.policy_intake reject
+CLIENT_FAIL_CLOSED	Edge Client	classification	error	REQ-CLI-018	Hub unreachable for ttl + max_staleness
+NO_VERSION_IN_FORCE	Edge Client	classification	error	REQ-CLI-011	The only version of the namespace is Scheduled
+MESSAGE_UNPARSEABLE	Edge Client	classification	error	REQ-CLI-011,REQ-CLI-030	Body "{" on a request whose URL matches a rule
+CONTEXT_NOT_IN_PACKAGE	Edge Client	classification	error	REQ-CLI-010	@context https://evil.example/ctx.jsonld
+VERDICT_VIOLATION	Edge Client	classification	error	REQ-CLI-011	Action defined by no version in force
+VERDICT_NOT_IN_HEAD	Edge Client	classification	warning	REQ-CLI-011	Action defined only by 1.0.0, while it coexists with 2.0.0
+VERDICT_RECOMMENDED_NONCONFORMANT	Edge Client	classification	info	REQ-CLI-011	Violation in a dcat slot with obligation recommended
+VERDICT_SHACL_WARNING	Edge Client	classification	info	REQ-CLI-011,REQ-CLI-035	Message matching an sh:Warning shape of the head (for example a deprecated term)
+RULE_DEFAULT_REJECT	Edge Client	classification	error	REQ-CLI-022	Request matching no rule with default_action reject
+AGREEMENT_VERSION_REVOKED	Edge Client	classification	error	REQ-CLI-016	Transfer of an agreement whose version reached revoked_from + L
+AGREEMENT_UNKNOWN	Edge Client	classification	error|info	REQ-CLI-016	Unregistered agreementId with unknown_agreement reject
+AGREEMENT_PROFILE_MISMATCH	Edge Client	event	info	REQ-CLI-015	odrl:profile not listed in profiles[] of the manifest
+AGREEMENT_REVOCATION_SCHEDULED	Edge Client	event	info	REQ-CLI-016	Listing with a new revocation of a version that has registered agreements
+AUDIT_WILL_WARN	Edge Client	event	info	REQ-CLI-023	Observed catalog with a term the new version deprecates
+AUDIT_WILL_REJECT	Edge Client	event	info	REQ-CLI-023	Observed catalog with a term the new version removes
+CLOCK_SKEW_EXCEEDED	Edge Client	event	info	REQ-CLI-025	Local clock 30 s ahead with clock_skew PT5S

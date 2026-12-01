@@ -89,12 +89,10 @@ func emitVocab(ix *Index) []byte {
 	for _, e := range ix.Signed() {
 		emitSignature(t, ix, e)
 	}
-	t.raw(declarations())
-	for _, e := range sortedEntries(ix.Entries) {
-		if e.Created != nil && e.Created.ExtraTurtle != "" {
-			t.raw("# extra_turtle of " + e.CURIE + "\n" + strings.TrimSpace(e.Created.ExtraTurtle) + "\n\n")
-		}
+	for _, sc := range ownSchemes(ix) {
+		t.subject(t.ref(sc), p("a", "skos:ConceptScheme"), p("rdfs:isDefinedBy", "<"+ix.P.Profile.ID+">"))
 	}
+	t.raw(annotationDeclarations)
 	return t.bytes()
 }
 
@@ -128,6 +126,11 @@ func emitTerm(t *turtle, ix *Index, e *Entry) {
 		p("skos:definition", langLits(tm.Definition)...),
 		p("skos:note", langLits(tm.Note)...),
 		p("dct:isReplacedBy", expand(tm.ReplacedBy)))
+	var schemes []string
+	for _, sc := range tm.InScheme {
+		schemes = append(schemes, expand(sc))
+	}
+	pairs = append(pairs, p("skos:inScheme", sortedStrings(schemes)...))
 	if tm.State() != "active" {
 		pairs = append(pairs, p("owl:deprecated", "true"), p("alx:status", lit(tm.State())))
 	}
@@ -151,20 +154,21 @@ func siblings(t *turtle, ix *Index, e *Entry) []string {
 	return out
 }
 
-// emitSignature renders the reified signature of a left operand, with its enforcement in eu:.
+// emitSignature renders the reified signature of a left operand; a scheme is listed together with its expanded members.
 func emitSignature(t *turtle, ix *Index, e *Entry) {
 	s := e.Signature
+	values := ix.Values(s)
 	var ops, vals []string
 	for _, o := range s.Operators {
 		ops = append(ops, t.ref(operatorIRI(ix, o)))
 	}
 	if s.Kind() == "iri" {
-		for _, v := range s.Values {
+		for _, v := range values {
 			iri, _ := ix.Expand(v)
 			vals = append(vals, t.ref(iri))
 		}
 	} else {
-		for _, v := range s.Values {
+		for _, v := range values {
 			vals = append(vals, lit(v))
 		}
 	}
@@ -184,13 +188,28 @@ func emitSignature(t *turtle, ix *Index, e *Entry) {
 		sc, _ := ix.Expand(s.Scheme)
 		pairs = append(pairs, p("sig:scheme", t.ref(sc)))
 	}
-	if en := e.Enforcement; en != nil {
-		if cedarEnabled {
-			pairs = append(pairs, p("alx:cedarPath", lit(en.CedarPath)))
-		}
-		pairs = append(pairs, p("alx:pdpLevel", optLit(en.PDPLevel)), p("alx:evalTiming", optLit(en.EvalTiming)))
-	}
 	t.subject(t.ref(sigIRI(ix, e)), pairs...)
+}
+
+// ownSchemes returns the expanded concept schemes named by in_scheme that live in the term namespace, ordered.
+func ownSchemes(ix *Index) []string {
+	set := map[string]bool{}
+	for _, e := range ix.Entries {
+		if e.Created == nil {
+			continue
+		}
+		for _, sc := range e.Created.InScheme {
+			if iri, ok := ix.Expand(sc); ok && strings.HasPrefix(iri, ix.TermNS) {
+				set[iri] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // operatorIRI expands an ODRL operator name or a profile operator CURIE.
@@ -235,19 +254,18 @@ sig:valueKind a owl:AnnotationProperty .
 sig:value a owl:AnnotationProperty .
 sig:scheme a owl:AnnotationProperty .
 sig:allowReference a owl:AnnotationProperty .
-alx:cedarPath a owl:AnnotationProperty .
-alx:pdpLevel a owl:AnnotationProperty .
-alx:evalTiming a owl:AnnotationProperty .
 alx:status a owl:AnnotationProperty .
 skos:member a owl:AnnotationProperty .
 skos:prefLabel a owl:AnnotationProperty .
 skos:definition a owl:AnnotationProperty .
 skos:note a owl:AnnotationProperty .
+skos:inScheme a owl:AnnotationProperty .
 dct:creator a owl:AnnotationProperty .
 dct:description a owl:AnnotationProperty .
 dct:license a owl:AnnotationProperty .
 dct:isReplacedBy a owl:AnnotationProperty .
 skos:Collection a owl:Class .
 skos:Concept a owl:Class .
+skos:ConceptScheme a owl:Class .
 
 `

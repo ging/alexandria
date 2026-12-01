@@ -1,0 +1,1 @@
+{"profile":"https://example.com/dcat","version":"3.0.0","artifacts":[{"path":"shapes.ttl","role":"shacl","media_type":"text/turtle"}]}

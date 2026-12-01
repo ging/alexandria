@@ -1,5 +1,5 @@
 // Package app implements the hot path: Explainer decides without effects and Edge adds forwarding (or a check for an external proxy), events, capture and response validation.
-// Both run domain.Decide on one snapshot and one rule revision; neither holds a HubAPI or DIDResolver (REQ-SYS-002, REQ-SYS-003, REQ-CLI-010..015, REQ-CLI-021, REQ-CLI-032).
+// Both run domain.Decide on one snapshot and one rule revision; neither holds a HubAPI or DIDResolver (REQ-SYS-002, REQ-SYS-003, REQ-CLI-010..015, REQ-CLI-021, REQ-CLI-032, REQ-CLI-036).
 package app
 
 import (
