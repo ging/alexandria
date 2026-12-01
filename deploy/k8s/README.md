@@ -1,23 +1,20 @@
-# Kubernetes Deployment (kind + nip.io)
+# Deploy on a local Kubernetes cluster
 
-This directory deploys Alexandria on a local `kind` cluster using Kustomize (`kubectl apply -k`). It mirrors the stack in [deploy/docker](../docker/README.md), split into `base/` and an optional `overlays/demo/` overlay.
+This directory runs the same stack as the [Docker Compose deployment](../docker/README.md) on a local `kind` cluster, applied with Kustomize (`kubectl apply -k`). `base/` holds the Hub stack and `overlays/demo/` adds an Edge Client and the lab connector.
 
-Components:
-
-- `ingress-nginx` with a local CA (`alexandria-tls` and `alexandria-ca` secrets), terminating TLS on port `8443` for `*.127.0.0.1.nip.io` without editing `/etc/hosts` or binding privileged ports. CoreDNS gets `rewrite` entries so pods can reach `*.127.0.0.1.nip.io` through the internal ingress service with full TLS verification.
-- `postgres:17-alpine` backed by a PVC (`postgres-data`), initialized with three databases: `keycloak`, `alexandria_hub`, and `alexandria_client`.
-- `quay.io/keycloak/keycloak:26.2` connected to PostgreSQL, auto-importing the `alexandria` realm with RFC 9068 access tokens (`typ: at+jwt`), audience `alexandria-vhub`, the `roles` claim (`vhub-admin`), PKCE (`S256`) for `/ui/`, and CLI/M2M clients.
-- `ghcr.io/ging/alexandria/server:latest` (`alexandria-server`) with the embedded web console (`/ui/`), Ed25519 signing key and blobs stored in the `hub-data` PVC, and internal OIDC discovery/JWKS against `http://keycloak:8080/realms/alexandria`.
-- `overlays/demo/` (optional): adds `ghcr.io/ging/alexandria/client:latest` (`alexandria-client`, PostgreSQL state + `client-state` PVC, auto-discovering `hub_did` over HTTPS) and `ghcr.io/ging/alexandria/fake-connector:latest` (`fake-connector`), exposed via Ingress (`client.127.0.0.1.nip.io:8443`, `dsp.127.0.0.1.nip.io:8443`) and NodePort (`127.0.0.1:9090`, `127.0.0.1:9080`, `127.0.0.1:9081`).
+| Component | Role |
+| --- | --- |
+| `ingress-nginx` | Terminates TLS on port `8443` for `*.127.0.0.1.nip.io` with a local CA (secrets `alexandria-tls` and `alexandria-ca`), so nothing needs privileged ports or `/etc/hosts` edits. CoreDNS rewrites let pods reach the same names through the ingress with full TLS verification. |
+| `postgres:17-alpine` | Databases for Keycloak, the Hub and the client, on the `postgres-data` volume. |
+| `quay.io/keycloak/keycloak:26.2` | Issues RFC 9068 access tokens with audience `alexandria-vhub` and the `vhub-admin` role, from the auto-imported `alexandria` realm. |
+| `ghcr.io/ging/alexandria/server:latest` | The Hub with the web Console. Its signing key and published files live on the `hub-data` volume. It reaches Keycloak internally at `http://keycloak:8080/realms/alexandria`. |
+| `overlays/demo/` | Adds `alexandria-client` (PostgreSQL state and a `client-state` volume, Hub DID discovered over HTTPS) and the lab connector, exposed through the ingress (`client.127.0.0.1.nip.io:8443`, `dsp.127.0.0.1.nip.io:8443`) and NodePorts `9090`, `9080` and `9081` on `127.0.0.1`. |
 
 ## Prerequisites
 
-- Docker (Docker Desktop, OrbStack, Colima, or Docker Engine)
-- `kind`
-- `kubectl` (with built-in Kustomize support)
-- `openssl`
+You need Docker (Docker Desktop, OrbStack, Colima or Docker Engine), `kind`, `kubectl` with its built-in Kustomize support, and `openssl`.
 
-## Quick Start
+## Start the cluster
 
 From the repository root:
 
@@ -52,7 +49,7 @@ Running `up.sh` is idempotent:
 5. When `--build` is passed, builds local container images from the root `Dockerfile` and loads them with `kind load docker-image`; otherwise Kubernetes pulls `ghcr.io/ging/alexandria/*:latest` directly from GHCR.
 6. Runs `kubectl apply -k` (`deploy/k8s/base` or `deploy/k8s/overlays/demo`) and waits for rollouts.
 
-### Trusting the Local CA
+### Trust the local CA
 
 The Root CA is created once in `deploy/k8s/.certs/ca.crt` and exported to `deploy/k8s/ca-root.crt`. Trust it once so browsers (for OIDC login in `/ui/`) and `curl` accept the local certificates without warnings:
 
@@ -67,7 +64,7 @@ sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keyc
 sudo cp deploy/k8s/ca-root.crt /usr/local/share/ca-certificates/alexandria-kind.crt && sudo update-ca-certificates
 ```
 
-## Endpoints and Credentials
+## Addresses and credentials
 
 | Service | URL | Notes |
 |:---|:---|:---|
@@ -78,7 +75,7 @@ sudo cp deploy/k8s/ca-root.crt /usr/local/share/ca-certificates/alexandria-kind.
 | Client admin and console (`demo`) | `https://client.127.0.0.1.nip.io:8443/ui/` (or `http://127.0.0.1:9090/ui/`) | Status, dynamic rules, `:explain`, `POST /sync` |
 | Client DSP ingress (`demo`) | `https://dsp.127.0.0.1.nip.io:8443` (or `http://127.0.0.1:9080`) | L7 proxy in front of `fake-connector` |
 
-### Preconfigured Realm Users
+### Users in the realm
 
 | User | Password | Role | Fixed `sub` |
 |:---|:---|:---|:---|
@@ -87,7 +84,7 @@ sudo cp deploy/k8s/ca-root.crt /usr/local/share/ca-certificates/alexandria-kind.
 
 A confidential `alexandria-m2m` client (`secret: alexandria-m2m-secret`) with `client_credentials` enabled is also included for automated pipelines.
 
-## Smoke Test with `curl`
+## Make a first request
 
 ```bash
 export CURL_CA_BUNDLE="$PWD/deploy/k8s/ca-root.crt"
@@ -104,7 +101,7 @@ ANA_TOKEN=$(curl -fsSL -X POST \
 curl -i -X POST "https://hub.127.0.0.1.nip.io:8443/v1/namespaces" \
   -H "Authorization: Bearer $ANA_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"slug":"mobility","displayName":"GreenCity Mobility"}'
+  -d '{"slug":"mobility","title":"GreenCity Mobility"}'
 
 # Assign sergio as steward of "mobility"
 curl -i -X POST "https://hub.127.0.0.1.nip.io:8443/v1/namespaces/mobility/stewards" \
@@ -117,7 +114,7 @@ curl -i -X POST "https://hub.127.0.0.1.nip.io:8443/v1/namespaces/mobility/stewar
   }'
 ```
 
-## Operations and Cleanup
+## Inspect and clean up
 
 ```bash
 # Inspect pods, services, ingresses, and PVCs
@@ -133,7 +130,7 @@ task k8s:down
 task k8s:delete
 ```
 
-## Adapting for Production
+## Adapt it for production
 
 Create a new Kustomize overlay (for example `deploy/k8s/overlays/prod/`) referencing `../../base` and change the following:
 

@@ -1,66 +1,68 @@
 ---
-title: Testing & CI
-description: Build and test targets, test conventions, architecture tests and the GitHub Actions pipeline of Alexandria.
+title: Testing and CI
+description: The commands contributors run, the conventions the tests follow and what the CI pipeline checks on a pull request.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+The default build needs only Go. The Console, the documentation site and the notebooks are optional, so a contributor working on the Hub or the client can run the whole suite without Node.js or Python. The formatter and the linter are pinned as Go tools in `go.mod`, which means `go tool gofumpt` and `go tool golangci-lint` use the same versions locally and in CI.
 
-# Testing & CI
+## Before opening a pull request
 
----
+These four commands reproduce what CI checks.
 
-## 1. Targets
+```bash
+make fmt          # go tool gofumpt -w .
+make lint         # go tool golangci-lint run
+make test         # go test -race -coverprofile=coverage.out ./...
+make trace        # every requirement has a test, every code a negative case
+```
 
-`Makefile` and `Taskfile.yaml` expose the same workflow.
+`make check` runs them in order together with the conformance suite. `make cover` opens the coverage report from the last test run.
+
+Some tests need live backends. They carry the `integration` build tag and skip themselves when the backend is not reachable, so `make test` stays self-contained.
+
+```bash
+make test-integration
+go test -tags="integration,jwx_es256k" ./internal/server/adapters/postgres/...
+```
+
+## Make and Task targets
+
+The `Makefile` and `Taskfile.yaml` expose the same workflow. Use whichever tool you have installed.
 
 | Make | Task | What it does |
-|:---|:---|:---|
+| --- | --- | --- |
 | `make build` | `task build` | Builds the five binaries into `bin/`. |
-| `make build-gui` | `task build:gui` | Builds the console and embeds it in the server and the client (`-tags gui`). |
-| `make fmt` | `task fmt` | `gofumpt -w .` |
-| `make lint` | `task lint` | `golangci-lint run` |
+| `make build-gui` | `task build:gui` | Builds the Console and embeds it in the Hub and the client with the `gui` tag. |
 | `make test` | `task test` | All tests with the race detector and a coverage profile. |
-| `make cover` | `task cover` | Opens the coverage report. |
-| `make conformance` | `task conformance` | The conformance battery. |
-| `make e2e` | `task e2e` | The end-to-end F6 scenario. |
-| `make demo` | `task demo` | The F6 demo table. |
-| `make trace` | `task trace` | Regenerates and verifies the traceability matrix. |
-| `make check` | — | `fmt`, `lint`, `test`, `conformance`, `trace`. |
-| `make vuln` | `task vuln` | `govulncheck`. |
-| `make gui-dev` | `task gui:dev` | Console development server. |
-| `make docs-dev` | `task docs:dev` | Documentation development server. |
-| `make tutorial` | `task tutorial` | JupyterLab with the notebooks. |
+| `make conformance` | `task conformance` | The [conformance suite](/docs/development/conformance). |
+| `make e2e` | `task e2e` | Only the end-to-end release-transition scenario, verbose. |
+| `make demo` | `task demo` | The same scenario with its table printed. |
+| `make trace` | `task trace` | Regenerates and verifies `TRACEABILITY.md`. |
+| `make vuln` | `task vuln` | `govulncheck` over the module. |
+| `make gui-dev` | `task gui:dev` | Console development server on port 5273. |
+| `make docs-dev` | `task docs:dev` | This site's development server on port 3000. |
+| `make tutorial` | `task tutorial` | JupyterLab with the five notebooks. |
 
----
+## How tests are written
 
-## 2. Test Conventions
+A test checks one behaviour. Fixtures, stubs and helpers sit at the top of the file, each with a one-line comment, so a reader sees the setup before the cases. Tests that prove a requirement are named `TestT_<AREA>_<NNN>_<Behaviour>`, for example `TestT_CLI_035_MessageWithoutContextDropsRelativeTerms`. The traceability generator finds them by that name.
 
-- **Granular tests.** One behaviour per test; fixtures, stubs and helpers sit at the top of the file, each with a one-line comment.
-- **Requirement tests** are named `TestT_<AREA>_<NNN>_<Behaviour>` and are picked up by the traceability generator.
-- **Negative cases** are named after their code (`N-<CODE>`).
-- **No wall clock.** Tests inject a clock; only `internal/clock` may read the system time.
-- **In-process doubles** from `internal/testkit` (in-memory stores, a fake identity provider, a fake upstream) let most tests run without processes or ports.
-- **Comments.** Every file starts with a two-line header; every function and type has one line.
+No test reads the wall clock. Each one injects a `timex.Clock`, and the architecture tests fail if anything outside `internal/clock` calls `time.Now()`. In-memory doubles from `internal/testkit` (stores, an identity provider, an upstream) let most tests run without processes or ports.
 
-<Callout type="info">
-The default build has no console: tests and CI need only Go. `internal/webui` is tested against an in-memory build, and a separate test checks that nothing is mounted without the `gui` tag.
-</Callout>
+Every Go file starts with a two-line header comment that says what it does and which requirements it implements. Every function and type has a one-line comment. The traceability generator reads the requirement identifiers from those headers.
 
----
+The default build mounts no Console. `internal/webui` is tested against an in-memory build, and a separate test checks that nothing is served under `/ui/` without the `gui` tag.
 
-## 3. Architecture Tests
+## Continuous integration
 
-`internal/archtest` fails the build when a dependency rule is broken: layers pointing outward, the two contexts importing each other, a module outside the `DP-1` allow-list, a wall-clock read outside `internal/clock`, or a capability appearing on the hot path. See the [architecture overview](../architecture).
+`.github/workflows/ci.yaml` runs on every pull request and on pushes to `main`. The `check` job fails if any of these steps fails:
 
----
+1. `go mod tidy` leaves `go.mod` and `go.sum` unchanged.
+2. `gofumpt -l .` reports no files.
+3. `go vet ./...` passes.
+4. `golangci-lint run` passes.
+5. `go test -race ./...` passes.
+6. `go run ./conformance/trace` finds no gap.
+7. `govulncheck ./...` reports no vulnerability.
 
-## 4. Continuous Integration
-
-`.github/workflows/ci.yaml` runs on pushes to `main` and on pull requests:
-
-| Job | Steps |
-|:---|:---|
-| `check` | `go mod tidy` leaves no diff · `gofumpt -l .` is empty · `go vet ./...` · `golangci-lint run` · `go test -race ./...` · `go run ./conformance/trace` · `govulncheck`. |
-| `build` | `make build`. |
-
-`.github/workflows/deploy-docs.yaml` builds this site and publishes it to GitHub Pages.
+A second job, `build`, runs `make build` once `check` has passed. `.github/workflows/deploy-docs.yaml` builds this site and publishes it to GitHub Pages on every push to `main`.

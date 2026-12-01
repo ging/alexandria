@@ -1,42 +1,10 @@
 ---
-title: API & Development
-description: HTTP surfaces of alexandria-server and alexandria-client, authentication, observability, the conformance suite and the development workflow.
+title: API and development
+description: Find the HTTP interface for a task, inspect a running client, or run the checks used by contributors.
 ---
 
-import { Card, Cards } from 'fumadocs-ui/components/card';
+Use the Hub's management API under `/v1` to create a namespace, edit a draft or approve a release. Participants can read published files under `/pub`. Use the Edge Client's admin listener to inspect the local copy, change rules or try a message before sending it to the connector.
 
-# API & Development
+The [HTTP reference](/docs/development/endpoints) lists the methods, routes and access requirements for each interface. For a first authenticated request, [obtain a lab token](/docs/development/authentication). To investigate a client decision, [read its events and check its status](/docs/development/observability).
 
-Alexandria exposes three HTTP surfaces:
-
-1. **`/v1` on `alexandria-server`** — the management API. JSON-LD, OAuth 2.0 bearer tokens, problem documents on error.
-2. **`/pub` on `alexandria-server`** — public, immutable publication.
-3. **The admin listener of `alexandria-client`** — status, rules, agreements, audit, health and metrics. The traffic listeners are transparent proxies and expose no API of their own.
-
-<Cards>
-  <Card
-    title="Endpoints"
-    href="./development/endpoints"
-    description="Every route of /v1, /pub and the client admin API, with who may call it."
-  />
-  <Card
-    title="Authentication & Authorization"
-    href="./development/authentication"
-    description="Token checks A1–A5, the authorization table, problem responses and the laboratory identity provider."
-  />
-  <Card
-    title="Observability"
-    href="./development/observability"
-    description="Structured logs, OpenTelemetry export, trace correlation, events and metrics."
-  />
-  <Card
-    title="Conformance & Traceability"
-    href="./development/conformance"
-    description="81 requirements, 76 of 77 catalog codes, the F6 scenario and the generated traceability matrix."
-  />
-  <Card
-    title="Testing & CI"
-    href="./development/testing-and-ci"
-    description="Make and Task targets, test conventions, architecture tests and the GitHub Actions pipeline."
-  />
-</Cards>
+When changing the implementation, start with the [local test commands](/docs/development/testing-and-ci). The [conformance guide](/docs/development/conformance) explains how the project connects each requirement to a test and how to reproduce a reported error.

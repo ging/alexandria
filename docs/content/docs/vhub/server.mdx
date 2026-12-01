@@ -1,167 +1,86 @@
 ---
-title: "alexandria-server Reference (C-HUB)"
-description: "Reference for alexandria-server under specification v0.3.0: namespaces and stewards, authorization, vocabulary registry, release lifecycle, signed credentials, events and immutable publication."
+title: Hub reference
+description: Manage stewards, publish versioned files and read the dates that govern a release.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+The Hub manages releases for a namespace. A steward edits a draft through `/v1`. After approval, participants can read the signed version listing and download the exact bytes that belong to a release through `/pub`.
 
-# `alexandria-server` Reference (`C-HUB`)
+## Namespaces and access
 
-**`alexandria-server`** (`cmd/alexandria-server`, `internal/server`) is the Vocabulary Hub. It exposes the authenticated management API under `/v1` and the public, immutable publication tree under `/pub`.
+A namespace has its own stewards, vocabularies, releases and event log. An administrator creates it and assigns stewards by the pair of claims `iss` and `sub`. Membership is checked on each request. An administrator who also needs to approve a release must be a steward of that namespace. Any steward can propose and approve a candidate.
 
----
+| To do this | Access |
+| --- | --- |
+| Read namespace information, vocabulary metadata, version listings, records or published files | Public |
+| Create a namespace, manage steward assignments or read Hub-wide events | Administrator |
+| List stewards | Administrator or namespace steward |
+| Register or refresh a vocabulary, edit a draft, approve or revoke a release, read namespace events | Namespace steward |
 
-## 1. Namespaces and Authorization
+Namespace slugs are unique and immutable. They start with a lowercase ASCII letter or digit, have 2 to 63 characters and may also contain hyphens. The Hub reserves `_vhub`, `packages` and `blobs` for its publication routes.
 
-### Token validation (`A1`–`A5`)
+For protected operations, the Hub checks the bearer access token's type (`at+jwt`), issuer, signature, audience and time bounds. An authentication failure returns `401`. An authenticated principal with insufficient access gets `403`. See [authentication](/docs/development/authentication) for the token and issuer configuration.
 
-The hub is an OAuth 2.0 resource server. A bearer token is validated in this order (`REQ-HUB-022`); the first failing check answers `401` with `API_UNAUTHENTICATED`:
+## Vocabulary revisions
 
-| Check | Rule |
-|:---:|:---|
-| **A1** | The token is a JWT of type `at+jwt` signed with an allowed asymmetric algorithm. |
-| **A2** | Its issuer is one of the configured issuers. |
-| **A3** | The signature verifies against the issuer's JWKS, found through OIDC Discovery (one refresh on an unknown `kid`). |
-| **A4** | The audience contains the hub audience. |
-| **A5** | The token is within its validity period, with `clock_skew` tolerance. |
+For a `hosted` vocabulary, the steward uploads the document to `…/vocabularies/{name}/content`. For a `proxy` vocabulary, the Hub fetches the configured upstream at registration and again on `:refresh`. A reader of either kind receives the bytes already stored by the Hub.
 
-A request with an invalid token is rejected even on a public endpoint; a request without a token is anonymous.
+The Hub checks the media type, size and syntax before storing a revision. Different bytes create the next revision number. Uploading the same bytes again keeps the existing revision. A hosted upload can use `If-Match` with the latest digest to catch a concurrent change.
 
-### Authorization table (§3.5)
+## From draft to release
 
-| Operation | Anonymous | Authenticated | Steward of the namespace | Admin |
-|:---|:---:|:---:|:---:|:---:|
-| Read namespaces, vocabularies, the listing and records; everything under `/pub` | ✓ | ✓ | ✓ | ✓ |
-| Create a namespace; assign or remove stewards; read the hub-wide event log | 401 | 403 | 403 | ✓ |
-| List the stewards of a namespace | 401 | 403 | ✓ | ✓ |
-| Vocabularies, drafts, candidates, approval, rejection, revocation and events of a namespace | 401 | 403 | ✓ | 403 |
+A draft contains the YAML for a space and its profiles. To replace it, send the draft's current `ETag` in `If-Match`. The Hub returns `428` if the header is missing and `412` if another edit has changed the draft. Read the draft again before retrying.
 
-<Callout type="info">
-The admin role does not include namespace operations. An admin who should also operate a namespace must be assigned as one of its stewards. Steward membership is evaluated on every request (`REQ-HUB-023`), and any steward may both propose and approve a candidate.
-</Callout>
+Use `:validate` to inspect compiler findings and any suggested version bump. The Hub also checks the destination namespace. For example, when a space uses the Hub's own origin, its `space.base_url` must point to `/pub/{ns}`. The Hub requires a `SpaceProfile` for a release even though the standalone compiler accepts a single `OdrlProfile`.
 
-Namespace slugs match a fixed pattern, are unique and immutable; `_vhub` is reserved (`REQ-HUB-025`).
+Proposing the draft freezes a candidate with its compiled files, differences from the previous release, release class and proposed dates. A reviewer can inspect that candidate while the author continues editing the draft. Only an open candidate can be approved or rejected.
 
----
+On approval the Hub computes the final dates, checks its signing key, signs the manifest and record, then persists the release and the decision. A failure before that commit leaves the candidate open. The Hub issues the version listing after the commit. If this last operation fails, the scheduler can issue the listing on its next pass.
 
-## 2. Vocabulary Registry
+The default `dsl` compiler accepts `alexandria.profiles/v1` YAML. The optional `poc` compiler accepts the laboratory JSON draft format.
 
-A vocabulary belongs to a namespace and has a `name`, a `kind`, a `media_type` and a list of immutable **revisions**.
+## When does a release take effect?
 
-| Kind | Behaviour |
-|:---|:---|
-| `hosted` | Content is uploaded with `PUT …/vocabularies/{name}/content`. Each distinct upload creates revision `n + 1`; identical bytes create nothing (`REQ-HUB-028`). An optional `If-Match` carrying the latest digest guards against lost updates. |
-| `proxy` | The hub downloads the `upstream` document when the vocabulary is created and on `POST …/vocabularies/{name}:refresh`. The upstream is never contacted while serving `/pub` (`REQ-HUB-027`). |
+`published_at` records publication. `new_content_from` is the first reference instant at which the new version is accepted. `enforced_from` is the cutoff for its predecessor. The Hub fixes these dates on publication.
 
-Uploads are checked for size (`VOCAB_TOO_LARGE`), media type and parseability (`VOCAB_MEDIA_TYPE_MISMATCH`, `VOCAB_UNPARSEABLE`). Proxy upstreams must be `https`, optionally restricted by `vocab.proxy_allow`.
+| Release class | New content accepted from | Cutoff for the preceding version |
+| --- | --- | --- |
+| `initial` | Publication | The version applies immediately. |
+| `compatible` | Publication plus the propagation window | The later of that instant and the predecessor's existing cutoff. |
+| `breaking` | Publication plus the propagation window | End of the grace window, measured from `new_content_from`. |
 
-Revisions are dereferenceable at `/pub/{ns}/vocab/{name}/r/{n}`; `/pub/{ns}/vocab/{name}` redirects to the latest one.
+A major increment is breaking. For a breaking release, the steward can set a grace window on approval, subject to `min_grace_window`. Other release classes reject that option. The Hub checks that an approval preserves the order of the cutoffs and respects `max_concurrent_versions`.
 
----
+Revoking a version requires a justification and must leave some version in force. By default, `revoked_from` is the time of the request plus the propagation window. A steward can schedule it later. Retiring a version through a normal upgrade still allows transfers under existing agreements. Revoking it also affects those transfers.
 
-## 3. Release Workflow
+## What clients verify
 
-```text
- POST …/drafts ──► Draft ◄── PUT …/drafts/{id} (If-Match)
-                     │
-                     │ POST …/drafts/{id}:validate   (report, no effect)
-                     │ POST …/drafts/{id}:propose
-                     ▼
-               Candidate (open) ── POST …:reject ──► Candidate (rejected)
-                     │
-                     │ POST …/candidates/{id}:approve
-                     ▼
-                  Version ── POST …/versions/{v}:revoke ──► revoked_from set
+| Signed document | What the client learns |
+| --- | --- |
+| `VersionListing` | The namespace, the increasing sequence and the versions with their dates. |
+| `VersionRecord` | The dates and manifest digest of one release. |
+| `PackageManifest` | The lifecycle settings, bound slots, applicable profiles and expected file digests. |
+
+These documents use W3C Verifiable Credentials 2.0 and the `eddsa-jcs-2022` cryptosuite. With `did:web`, the Hub serves `/.well-known/did.json` and signs with a key listed under `assertionMethod`. Configure `signing.retained_keys` when rotating keys so clients can verify older packages. The local lab uses `did:key`.
+
+The Hub issues a new listing when dates change and at least once per half of the listing TTL. An outgoing version stays listed through the end of its acceptance window plus `lease_margin` and `clock_skew`. This gives a client synchronizing close to a cutoff the package it still needs. Revoked versions stay in the listing with their revocation dates.
+
+## Finding a published file
+
+| Route | Result |
+| --- | --- |
+| `/pub/{ns}` | Redirect to the current ODRL context, another context if available, or the manifest. |
+| `/pub/{ns}/profiles/odrl/{token}/{file}` | Redirect to the file in the highest version in force that contains the profile. |
+| `/pub/{ns}/profiles/odrl/{token}/{profileVersion}/{file}` | Redirect to the highest published space release carrying that profile version. |
+| `/pub/{ns}/{version}/{path}` | The immutable file from that space release. |
+| `/pub/{ns}/vocab/{name}` and `…/r/{n}` | Redirect to the latest revision, or read the bytes of a particular revision. |
+| `/pub/packages/{digest}/manifest.json` and `/pub/blobs/sha256/{hex}` | Fetch a signed manifest or a file by digest. |
+| `/pub/_vhub/v1/context.jsonld` and `/pub/_vhub/v1/vocab.ttl` | The context and vocabulary for Hub responses. |
+
+Redirects use `303` and `Cache-Control: no-cache`. Immutable files carry a SHA-256 `ETag` and can be cached for a year. For example, with the local Hub running and the `mobility` namespace published, inspect the redirect before following it:
+
+```bash
+curl --cacert var/tls/hub.crt --silent --show-error \
+  --dump-header - --output /dev/null https://127.0.0.1:8443/pub/mobility
 ```
 
-- **Drafts** are editable under optimistic concurrency: `PUT` requires `If-Match` (`428` without it, `412` when stale).
-- **Validation** runs the compiler phases `syntax`, `structure`, `resolution`, `evolution` and `artifacts` plus the Hub-context checks (`BUNDLE_WITHOUT_SPACE`, `SPACE_BASE_URL_MISMATCH`, `PROFILE_BASE_URL_MISMATCH`) and reports one problem per finding (`REQ-HUB-001`, `REQ-HUB-034`).
-- **Candidates** are immutable: artefacts, diff, class and planned dates never change, and `approve` or `reject` are only possible from `open` (`REQ-HUB-002`).
-- **Approval** runs its steps in order; a failure leaves nothing visible (`REQ-HUB-004`, `RELEASE_ABORTED`).
-
-Two compilers implement the draft format, selected by `compiler`:
-
-| Compiler | Draft format |
-|:---|:---|
-| `dsl` (default) | A YAML bundle in the [`alexandria.profiles/v1`](./profiles-dsl) language (`OdrlProfile` + `SpaceProfile`). |
-| `poc` (`DP-6`) | Legacy JSON document with `version`, `profiles`, `slots` and `files`; each file has a path, media type, role and either inline `content` or a `source` vocabulary revision of the same namespace. |
-
----
-
-## 4. Lifecycle Dates
-
-The release class comes from the version number: the first version is `initial`, a MAJOR increment is `breaking`, anything else is `compatible`.
-
-With publication instant `P`, propagation window `pw`, default grace `gw` and minimum grace `min`:
-
-| Class | `grace_window` in `:approve` | `new_content_from` | `enforced_from` |
-|:---|:---|:---|:---|
-| `initial` | not allowed | `P` | `P` |
-| `compatible` | not allowed (`DATES_GRACE_ON_COMPATIBLE`) | `P + pw` | `P + pw`, or the predecessor's `enforced_from` when that is later |
-| `breaking` | omitted | `P + pw` | `P + pw + gw` |
-| `breaking` | at least `min` | `P + pw` | `P + pw + grace_window` |
-| `breaking` | below `min` | — | rejected with `DATES_GRACE_TOO_SHORT` |
-
-### Approval invariants (`REQ-HUB-006`)
-
-- **`DATE-1`** — `enforced_from` must not precede that of an earlier version still in its window (`DATES_NON_MONOTONIC`).
-- **`DATE-2`** — the release must not put more than `max_concurrent_versions` in force at once (`DATES_TOO_MANY_VERSIONS`).
-
-### Revocation (`REQ-HUB-014`)
-
-| Rule | Check | Code |
-|:---:|:---|:---|
-| **`REV-1`** | The version is not already revoked. | `DATES_ALREADY_REVOKED` |
-| **`REV-2`** | A justification is given. | `DATES_JUSTIFICATION_REQUIRED` |
-| **`REV-3`** | `revoked_from` is at least the request instant plus `propagation_window` (the default). | `DATES_REVOCATION_TOO_EARLY` |
-| **`REV-4`** | Some version remains in force afterwards. | `DATES_REVOKE_LEAVES_NO_HEAD` |
-
-Emitted dates never change; `revoked_from` is added exactly once (`REQ-HUB-007`).
-
-### Reference states (§3.3.3)
-
-At a reference instant a version is `Scheduled` (before `new_content_from`), `Published` (the head in force), `Deprecated` (in force but not the head), `Superseded` or `Retired` (no longer in force), or `Revoked`.
-
----
-
-## 5. Signed Credentials
-
-Three documents are W3C Verifiable Credentials 2.0 with a Data Integrity proof of cryptosuite **`eddsa-jcs-2022`** (`REQ-HUB-010`, `REQ-HUB-031`):
-
-| Credential | Subject | Where |
-|:---|:---|:---|
-| `VersionListing` | Namespace, `sequence` and `versions[]` | `GET /v1/namespaces/{ns}/versions` |
-| `VersionRecord` | One version with its dates and manifest digest | `GET /v1/namespaces/{ns}/versions/{version}` |
-| `PackageManifest` | Lifecycle parameters, profiles and files of a package | `/pub/packages/{digest}/manifest.json` |
-
-- The issuer is the hub DID: `did:web` in production, served by the hub itself at `/.well-known/did.json` with the active key and the rotated keys listed in `signing.retained_keys` (`REQ-HUB-032`, `REQ-HUB-033`); `did:key` only in laboratory mode. The hub never signs with a key that is not an `assertionMethod` of its own DID document (`REQ-HUB-015`, `SIGNER_KEY_NOT_PUBLISHED`).
-- A **listing** is issued whenever dates change and at least every `ttl / 2`, with `sequence + 1` and a validity of `ttl` (`REQ-HUB-008`). Each namespace has its own sequence.
-- `versions[]` contains the versions that are `Scheduled`, `Published` or `Deprecated`, plus every revoked version (`REQ-HUB-009`).
-- Listing and records are served with `Cache-Control: no-cache` (`REQ-HUB-012`).
-
----
-
-## 6. Publication (`/pub`)
-
-Everything under `/pub` is public.
-
-| Route | Response |
-|:---|:---|
-| `/pub/{ns}` | `303` to the head version's context file, or its manifest when it has none (`DP-12`). `Cache-Control: no-cache`. |
-| `/pub/{ns}/{version}/{path}` | A file of a published package. Immutable. |
-| `/pub/{ns}/vocab/{name}` | `303` to the latest revision. `Cache-Control: no-cache`. |
-| `/pub/{ns}/vocab/{name}/r/{n}` | Bytes of a revision. Immutable; proxies add `Link: <upstream>; rel="via"`. |
-| `/pub/packages/{digest}/manifest.json` | Signed package manifest. Immutable. |
-| `/pub/blobs/sha256/{hex}` | Content-addressed blob. Immutable. |
-| `/pub/_vhub/v1/context.jsonld`, `/pub/_vhub/v1/vocab.ttl` | The Appendix A.5 context, byte for byte, and its Turtle vocabulary (`REQ-HUB-030`). |
-
-Immutable routes answer `Cache-Control: public, max-age=31536000, immutable` with an `ETag` equal to the SHA-256 of the bytes (`REQ-HUB-011`).
-
----
-
-## 7. Events and Storage
-
-- Every effectful operation appends an event with an increasing id (`REQ-HUB-020`): `namespace.created`, `steward.assigned`, `steward.removed`, `vocabulary.created`, `vocabulary.revised`, `draft.created`, `draft.updated`, `candidate.proposed`, `candidate.approved`, `candidate.rejected`, `release.published`, `release.aborted`, `version.revoked`, `listing.issued` and `signer.key_unpublished`.
-- `GET /v1/namespaces/{ns}/events` is for stewards of the namespace; `GET /v1/events` is for the admin. Both page with `after` and `limit`.
-- Persistence is SQLite. Revisions, releases, revocations, listings and events live in tables whose rows cannot be updated or deleted: triggers abort the statement (`REQ-HUB-013`, `DP-2`).
-- Every `/v1` response is compact JSON-LD (`application/ld+json`), errors included (`REQ-HUB-029`).
+The Hub records events for namespace changes, authoring, releases, revocations and listing issuance. A steward can read `/v1/namespaces/{ns}/events`. An administrator can read `/v1/events`. Both support `after` and `limit` for pagination. The [HTTP endpoint reference](/docs/development/endpoints) lists the available operations.

@@ -1,119 +1,433 @@
 ---
-title: "4. Breaking Changes and the Worked Example (F6)"
-description: How a breaking release coexists with its predecessor — dates, 30-day grace window, VHub-Verdict notices, cutoff enforcement, and agreement revocation in GreenCity Mobility.
+title: 4. Retire an action
+description: Publish a breaking version 2.0.0, move the lab clock through its grace window and see what happens to old requests, existing agreements and a revocation.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-import { Steps } from 'fumadocs-ui/components/steps';
+GreenCity decides that partners should ask for the standard `odrl:read` instead of its own `mob:shareTelemetry`. Removing an action is a breaking change: an offer that was valid yesterday becomes invalid. Alexandria handles it in three stages. The new version is published with a date from which it applies. During a grace window both versions are in force, and requests that only the old one accepts are still forwarded with a warning. After the cutoff the old action is rejected, while agreements already made under it keep working until someone revokes the old version.
 
-# 4. Breaking Changes and the Worked Example (F6)
+This exercise moves the lab clock forward by about ten weeks. Every process reads `var/clock`, so writing a new date there is enough. Keep the lab and the client from the previous exercises running, and use the same shell.
 
-Sooner or later, every dataspace evolves. Suppose GreenCity decides that sharing raw fleet telemetry (`mob:shareTelemetry` from `1.0.0`) should be retired in favor of standard read-only access **`odrl:read`**.
+## The complete version 2.0.0
 
-Breaking every running partner integration at midnight would be chaos. Instead, Alexandria implements **expand, migrate, contract** (`REQ-SYS-007`), following the timeline of the specification's **Worked Example (F6)** (replayed automatically by `make demo` and `TestE2E_F6`).
+The new bundle is the old one with four changes: both versions become `2.0.0`, the binding pins `=2.0.0`, `shareTelemetry` moves from `deprecated` to `retired`, and the profile adopts `odrl:read` so that policies can use it. The repository ships it as [`examples/mobility/profile-2.0.0.yaml`](https://github.com/ging/alexandria/blob/main/examples/mobility/profile-2.0.0.yaml).
+
+```yaml title="examples/mobility/profile-2.0.0.yaml"
+dsl: alexandria.profiles/v1
+kind: OdrlProfile
+profile:
+  id: https://mobility.example/odrl/profile/mobility
+  version: 2.0.0
+  title: { en: GreenCity Mobility Policy Profile }
+  publisher: GreenCity Mobility Authority
+  license: https://creativecommons.org/licenses/by/4.0/
+  base_url: https://mobility.example/odrl/profile/mobility
+namespaces:
+  mob: https://mobility.example/ns/
+adopted:
+  actions:
+    - odrl:read
+  left_operands:
+    - term: odrl:dateTime
+      signature:
+        datatype: xsd:dateTime
+        operators: [eq, lt, lteq, gt, gteq]
+terms:
+  - id: shareTelemetry
+    kind: action
+    included_in: odrl:use
+    label: { en: Share Telemetry }
+    definition: { en: Access and stream real-time fleet telemetry datasets. }
+    status: retired
+    replaced_by: odrl:read
+  - id: region
+    kind: left_operand
+    label: { en: Authorized Region }
+    definition: { en: Geographic zone where telemetry may be processed. }
+    signature:
+      datatype: xsd:string
+      operators: [eq, isAnyOf]
+rules:
+  actions: closed
+---
+dsl: alexandria.profiles/v1
+kind: SpaceProfile
+space:
+  id: https://mobility.example/spaces/mobility
+  version: 2.0.0
+  title: { en: GreenCity Mobility Dataspace }
+  operator: https://mobility.example/party/authority
+  base_url: https://mobility.example/spaces/mobility
+lifecycle:
+  grace_window: P30D
+  freshness:
+    ttl: PT24H
+    max_staleness: P7D
+  degraded:
+    policy_intake: continue
+    dsp_message: continue
+bindings:
+  - slot: odrl
+    profile: https://mobility.example/odrl/profile/mobility
+    source: internal
+    version: "=2.0.0"
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: policy_intake }
+      - { role: shacl, applies_to: policy_intake }
+  - slot: dsp
+    profile: https://w3id.org/dspace/2025/1
+    source: vendored
+    version: "=2025-1"
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: dsp_message }
+```
+
+A retired term stays in the vocabulary, so its meaning is never lost, but it no longer appears in the JSON Schema or the shapes. Check the change locally first. Unlike the retirement of `region` in the first exercise, this one is allowed, because `1.0.0` deprecated the term.
+
+```bash
+V2=examples/mobility/profile-2.0.0.yaml
+./bin/alexandriac validate -vendor deploy/vendor -previous "$PROFILE" "$V2"
+```
+
+```text
+ok: 2 documents valid
+```
+
+Had you kept the version at `1.1.0`, the compiler would report `VERSION_BUMP_TOO_LOW`: removing an action requires a major version.
+
+## Publish it on October 1
+
+Move the clock to the morning of October 1. The tokens from the second exercise have expired in lab time, so ask for a new one.
+
+```bash
+echo 2026-10-01T10:00:00Z > var/clock
+STEWARD=$(token --sub sergio)
+DRAFT=$(steward -H 'Content-Type: application/yaml' --data-binary "@$V2" "$NS/drafts" | jq -er .id)
+steward -X POST "${DRAFT}:validate" | jq '{valid, class, findings}'
+```
+
+```json
+{
+  "valid": true,
+  "class": "breaking",
+  "findings": []
+}
+```
+
+The Hub reached the same conclusion as the compiler and classified the release as `breaking`. Propose it and look at the differences from `1.0.0`.
+
+```bash
+CANDIDATE=$(steward -X POST "${DRAFT}:propose" | jq -er .id)
+steward "$CANDIDATE" | jq -r '.diff[]'
+```
+
+```text
+added profiles/odrl/mobility/2.0.0/context.jsonld
+added profiles/odrl/mobility/2.0.0/prof.ttl
+added profiles/odrl/mobility/2.0.0/schema.json
+added profiles/odrl/mobility/2.0.0/shapes.ttl
+added profiles/odrl/mobility/2.0.0/spec.html
+added profiles/odrl/mobility/2.0.0/vocab.ttl
+changed sources/draft.yaml
+changed space/prof.ttl
+changed space/shacl-union.ttl
+changed space/spec.html
+removed profiles/odrl/mobility/1.0.0/context.jsonld
+removed profiles/odrl/mobility/1.0.0/prof.ttl
+removed profiles/odrl/mobility/1.0.0/schema.json
+removed profiles/odrl/mobility/1.0.0/shapes.ttl
+removed profiles/odrl/mobility/1.0.0/spec.html
+removed profiles/odrl/mobility/1.0.0/vocab.ttl
+```
+
+"Removed" refers to the new release's own file set. The `1.0.0` files stay published under `/pub/mobility/1.0.0/`, because published files never change or disappear.
+
+A steward can shorten the grace window on approval, but not below the space's minimum of seven days.
+
+```bash
+curl --cacert var/tls/hub.crt -sS -H "Authorization: Bearer $STEWARD" \
+  -H 'Content-Type: application/json' -d '{"grace_window":"P3D"}' \
+  "${CANDIDATE}:approve" | jq '{status, code, detail}'
+```
+
+```json
+{
+  "status": 422,
+  "code": "DATES_GRACE_TOO_SHORT",
+  "detail": "grace_window P3D is below min_grace_window P7D"
+}
+```
+
+Approve with the space's default of 30 days.
+
+```bash
+steward -H 'Content-Type: application/json' -d '{}' "${CANDIDATE}:approve" \
+  | jq '.credentialSubject | {version, published_at, new_content_from, enforced_from}'
+```
+
+```json
+{
+  "version": "2.0.0",
+  "published_at": "2026-10-01T10:00:00Z",
+  "new_content_from": "2026-10-03T10:00:00Z",
+  "enforced_from": "2026-11-02T10:00:00Z"
+}
+```
+
+This time the dates spread apart. `new_content_from` is two days after publication: the propagation window gives every client time to download `2.0.0` before it applies. `enforced_from` is 30 days later: the end of the grace window, after which `1.0.0` no longer accepts new content.
+
+```mermaid
+flowchart TB
+    %% The dates of the GreenCity breaking change, from publication of 2.0.0 to the revocation of 1.0.0.
+    P["Oct 1: 2.0.0 published"] -->|propagation, 2 days| N["Oct 3: 2.0.0 applies, grace window opens"]
+    N -->|grace window, 30 days| E["Nov 2: cutoff, 1.0.0 stops accepting new offers"]
+    E --> R["Nov 12: revocation of 1.0.0 takes effect"]
+```
+
+## Let the client capture agreements
+
+Agreements matter in this story, so make the client check them. The seed keeps the rules for agreements and transfer requests in `observe` mode. Switch both to `enforce` through the admin API. Each change sends the current rule-set revision in `If-Match`, so two operators editing at once cannot overwrite each other.
+
+```bash
+enforce() {
+  local etag
+  etag=$(curl -fsS -o /dev/null -D - "$ADMINAPI/rules" | tr -d '\r' | awk 'tolower($1)=="etag:" {print $2}')
+  curl -fsS "$ADMINAPI/rules/$1" | jq '.mode = "enforce"' |
+    curl -fsS -X PUT -H "If-Match: $etag" -H 'Content-Type: application/json' \
+      --data-binary @- "$ADMINAPI/rules/$1" | jq -c '{revision}'
+}
+enforce contract-agreement-in
+enforce transfer-request
+```
+
+```json
+{"revision":2}
+{"revision":3}
+```
+
+## Walk through the grace window
+
+Define two helpers. `at` moves the clock and synchronizes the client. `check` explains the sample request twice, once with the old action and once with `odrl:read`.
+
+```bash
+at() {
+  echo "$1" > var/clock
+  curl -fsS -X POST "$ADMINAPI/sync" | jq -c '{state, versions: [.versions[] | {version, local_role}]}'
+}
+check() {
+  printf 'shareTelemetry: '; explain < "$REQUEST" | jq -c '{action, codes: [.gates[].codes[]]}'
+  printf 'odrl:read:      '; jq '.offer.permission[0].action = "odrl:read"' "$REQUEST" |
+    explain | jq -c '{action, codes: [.gates[].codes[]]}'
+}
+```
+
+On October 2, `2.0.0` is published but does not apply yet. The client already holds it, with the role `scheduled`.
+
+```bash
+at 2026-10-02T12:00:00Z; check
+```
+
+```text
+{"state":"Active","versions":[{"version":"1.0.0","local_role":"head"},{"version":"2.0.0","local_role":"scheduled"}]}
+shareTelemetry: {"action":"forward","codes":["VERDICT_SHACL_WARNING"]}
+odrl:read:      {"action":"reject","codes":["VERDICT_VIOLATION"]}
+```
+
+A partner who switches to `odrl:read` too early is rejected, because `1.0.0` does not know that action. On October 10 both versions are in force.
+
+```bash
+at 2026-10-10T12:00:00Z; check
+```
+
+```text
+{"state":"Transition","versions":[{"version":"1.0.0","local_role":"in_force"},{"version":"2.0.0","local_role":"head"}]}
+shareTelemetry: {"action":"forward-notice","codes":["VERDICT_NOT_IN_HEAD"]}
+odrl:read:      {"action":"forward","codes":[]}
+```
+
+The client is in `Transition`. It checks the head, `2.0.0`, first. `odrl:read` passes it. `shareTelemetry` fails it but passes `1.0.0`, so the client forwards it with a notice. Send the real request to see the notice.
+
+```bash
+curl -sS -o /dev/null -D - -H 'Content-Type: application/json' --data-binary "@$REQUEST" \
+  "http://127.0.0.1:9080$REQUEST_PATH" | grep -i -e '^HTTP' -e '^vhub-verdict'
+```
+
+```http
+HTTP/1.1 200 OK
+VHub-Verdict: warning;gate=policy_intake;code="VERDICT_NOT_IN_HEAD";rule="contract-request";version="1.0.0";sunset=@1793613600
+```
+
+`sunset` is the cutoff as a Unix timestamp: `1793613600` is `2026-11-02T10:00:00Z`. A partner's connector can read this header and know exactly how long it has to migrate.
+
+## Make an agreement under the old version
+
+The negotiation goes ahead, and GreenCity's connector receives the agreement for `shareTelemetry` on October 10. The repository ships the message as [`examples/mobility/agreement.json`](https://github.com/ging/alexandria/blob/main/examples/mobility/agreement.json).
+
+```json title="examples/mobility/agreement.json"
+{
+  "@context": [
+    "https://w3id.org/dspace/2025/1/context.jsonld",
+    "https://mobility.example/odrl/profile/mobility/context.jsonld"
+  ],
+  "@type": "ContractAgreementMessage",
+  "providerPid": "urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab",
+  "consumerPid": "urn:uuid:32541fe6-c580-409e-85a8-8a9a32fbe833",
+  "agreement": {
+    "@type": "Agreement",
+    "@id": "urn:uuid:7f3e2a10-5c4b-4d8e-9f61-2b0c8d4e1a77",
+    "profile": "https://mobility.example/odrl/profile/mobility",
+    "target": "https://mobility.example/datasets/telemetry",
+    "assigner": "https://mobility.example/party/authority",
+    "assignee": "https://partner.example/party/app",
+    "timestamp": "2026-10-10T12:00:00Z",
+    "permission": [
+      { "action": "https://mobility.example/ns/shareTelemetry" }
+    ]
+  }
+}
+```
+
+```bash
+AGREEMENT=examples/mobility/agreement.json
+AGREEMENT_ID=$(jq -r '.agreement["@id"]' "$AGREEMENT")
+curl -sS -o /dev/null -D - -H 'Content-Type: application/json' --data-binary "@$AGREEMENT" \
+  "http://127.0.0.1:9080/negotiations/$(jq -r .consumerPid "$AGREEMENT")/agreement" |
+  grep -i -e '^HTTP' -e '^vhub-verdict'
+curl -fsS "$ADMINAPI/agreements/$AGREEMENT_ID" | jq '{version, recorded_at, usable}'
+```
+
+```text
+HTTP/1.1 200 OK
+VHub-Verdict: warning;gate=policy_intake;code="VERDICT_NOT_IN_HEAD";rule="contract-agreement-in";version="1.0.0";sunset=@1793613600
+```
+
+```json
+{
+  "version": "1.0.0",
+  "recorded_at": "2026-10-10T12:00:00Z",
+  "usable": true
+}
+```
+
+The connector accepted the agreement, so the client recorded it together with the version that accepted it, `1.0.0`.
+
+## After the cutoff
+
+Five seconds after the cutoff, the old action is still accepted. The client applies a `lease_margin` of ten seconds around every boundary, so two clients whose clocks differ slightly reach the same decision.
+
+```bash
+at 2026-11-02T10:00:05Z
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' \
+  --data-binary "@$REQUEST" "http://127.0.0.1:9080$REQUEST_PATH"
+```
+
+```text
+{"state":"Transition","versions":[{"version":"1.0.0","local_role":"in_force"},{"version":"2.0.0","local_role":"head"}]}
+200
+```
+
+Three days later, `1.0.0` is retired: it no longer accepts new content, but the client keeps its package because an agreement refers to it.
+
+```bash
+at 2026-11-05T12:00:00Z
+curl -sS -H 'Content-Type: application/json' --data-binary "@$REQUEST" \
+  "http://127.0.0.1:9080$REQUEST_PATH" | jq '{code, reason}'
+```
+
+```text
+{"state":"Active","versions":[{"version":"2.0.0","local_role":"head"},{"version":"1.0.0","local_role":"retained"}]}
+```
+
+```json
+{
+  "code": "VERDICT_VIOLATION",
+  "reason": [
+    "value must be one of 'read', 'odrl:read', 'http://www.w3.org/ns/odrl/2/read', 'use', 'odrl:use', 'http://www.w3.org/ns/odrl/2/use', … (9 allowed values)",
+    "Action not allowed by profile mobility."
+  ]
+}
+```
+
+The agreement, however, still authorizes transfers. A normal upgrade does not take away what was already agreed. The transfer request in [`examples/mobility/transfer.json`](https://github.com/ging/alexandria/blob/main/examples/mobility/transfer.json) refers to it by `agreementId`.
+
+```json title="examples/mobility/transfer.json"
+{
+  "@context": ["https://w3id.org/dspace/2025/1/context.jsonld"],
+  "@type": "TransferRequestMessage",
+  "consumerPid": "urn:uuid:0b6f1c2e-8d3a-4e57-a1f9-64c2d7e9b380",
+  "agreementId": "urn:uuid:7f3e2a10-5c4b-4d8e-9f61-2b0c8d4e1a77",
+  "format": "HTTP_PULL",
+  "callbackAddress": "https://partner.example/dsp/callback"
+}
+```
+
+```bash
+TRANSFER=examples/mobility/transfer.json
+transfer() {
+  curl -sS -o /dev/null -D - -H 'Content-Type: application/json' --data-binary "@$TRANSFER" \
+    http://127.0.0.1:9080/transfers/request | grep -i -e '^HTTP' -e '^vhub-verdict'
+}
+transfer
+```
+
+```http
+HTTP/1.1 200 OK
+```
+
+## Revoke the old version
+
+Suppose GreenCity learns on November 10 that `shareTelemetry` exposed precise vehicle positions. Retirement was not enough, because existing agreements still allow it. Sergio revokes `1.0.0`. A revocation needs a justification and takes effect after the propagation window, so every client hears about it before it applies.
+
+```bash
+echo 2026-11-10T00:00:00Z > var/clock
+STEWARD=$(token --sub sergio)
+steward -H 'Content-Type: application/json' \
+  -d '{"justification":"mob:shareTelemetry exposed precise vehicle positions"}' \
+  "$NS/versions/1.0.0:revoke" | jq '.credentialSubject | {version, revoked_from}'
+```
+
+```json
+{
+  "version": "1.0.0",
+  "revoked_from": "2026-11-12T00:00:00Z"
+}
+```
+
+At its next synchronization the client finds the revocation and warns about the agreements it affects.
+
+```bash
+at 2026-11-10T00:00:00Z
+grep '"vhub.agreement"' var/client/events.jsonl | tail -n 1 | jq -c '{type, code}'
+```
+
+```json
+{"type":"vhub.agreement","code":"AGREEMENT_REVOCATION_SCHEDULED"}
+```
+
+Transfers continue until the revocation instant plus the lease margin, then stop.
+
+```bash
+at 2026-11-12T00:00:05Z; transfer
+at 2026-11-12T00:00:10Z; transfer
+curl -fsS "$ADMINAPI/agreements/$AGREEMENT_ID" | jq -c '{version, usable}'
+```
+
+```text
+{"state":"Active","versions":[{"version":"1.0.0","local_role":"retained"},{"version":"2.0.0","local_role":"head"}]}
+HTTP/1.1 200 OK
+{"state":"Active","versions":[{"version":"1.0.0","local_role":"retained"},{"version":"2.0.0","local_role":"head"}]}
+HTTP/1.1 400 Bad Request
+VHub-Verdict: violation;gate=agreement_admission;code="AGREEMENT_VERSION_REVOKED";rule="transfer-request"
+{"version":"1.0.0","usable":false}
+```
+
+The same sequence, with a smaller profile, is what `make demo` replays automatically. The [conformance guide](/docs/development/conformance#the-release-transition-scenario) lists its expected rows.
 
 <FlowVideo
   src="/videos/flow-04-breaking-f6.mp4"
-  title="Flow 4 · Breaking Release 2.0.0, Grace Window (Transition) & Cutoff"
-  caption="Sergio publishes breaking 2.0.0 with a 30-day grace window; on Oct 10 mob:shareTelemetry passes with a warning notice, and on Nov 5 (after cutoff) it is rejected."
+  title="Breaking release, grace window and cutoff in the Console"
+  caption="Sergio publishes the breaking 2.0.0 with a 30-day grace window. On October 10 the old action passes with a warning, and after the cutoff it is rejected."
 />
 
----
-
-## GreenCity's Two Releases (`1.0.0` vs `2.0.0`)
-
-Remember the `evolution` phase from [Tutorial 1](./01-first-profile-dsl): you can only retire a term that an earlier release deprecated. `1.0.0` already ships `shareTelemetry` as `deprecated` (`replaced_by: odrl:read`), so the `2.0.0` bundle can retire it directly. It is the same YAML with three changes: both versions become `2.0.0`, `shareTelemetry` becomes `status: retired`, and the profile adopts `odrl:read`:
-
-```bash
-perl -0pe 's/version: 1\.0\.0/version: 2.0.0/g; s/"=1\.0\.0"/"=2.0.0"/g; s/status: deprecated/status: retired/; s/adopted:\n/adopted:\n  actions:\n    - odrl:read\n/' \
-  /tmp/mobility-v1.0.0.yaml > /tmp/mobility-v2.0.0.yaml
-
-./bin/alexandriac validate -vendor deploy/vendor -previous /tmp/mobility-v1.0.0.yaml /tmp/mobility-v2.0.0.yaml
-```
-
-Publishing a version is a single release: the bundle never carries an intermediate profile version, because every `OdrlProfile` in a bundle must be bound by the `SpaceProfile` (or adopted from by a bound profile).
-
-| Release | Class | Accepted Policy Actions |
-|:---|:---|:---|
-| **`1.0.0`** | `initial` | `odrl:use`, `mob:shareTelemetry` |
-| **`2.0.0`** | `breaking` | `odrl:use`, `odrl:read` |
-
----
-
-## Timeline & Lifecycle Dates
-
-- **September 1, 10:00 (`1.0.0` `initial`)**: Published and enforced immediately (`P = 2026-09-01T10:00:00Z`).
-- **October 1, 10:00 (`2.0.0` `breaking`)**:
-  - Attempting approval with `grace_window: P3D` is rejected (`422 DATES_GRACE_TOO_SHORT`—minimum is 7 days).
-  - Approving with the 30-day default sets `new_content_from = 2026-10-03T10:00:00Z` (after the 2-day propagation window) and `enforced_from = 2026-11-02T10:00:00Z`.
-
-```text
- 1.0.0  ────────●══════════════════════════════════════╗
-               09-01                                    ║ contract
- 2.0.0                       ○ · · ●═══════════════════╬══════════►
-                           10-01  10-03   30d grace    11-02
-                         published  new content      enforced
-```
-
----
-
-## What `alexandria-client` Decides Along the Window
-
-Assuming `contract-request` is in `enforce` mode (with a 10-second lease margin):
-
-| Simulated Date | `odrl:use` | `mob:shareTelemetry` (old) | `odrl:read` (new) | Sidecar State & Explanation |
-|:---|:---:|:---:|:---:|:---|
-| **Oct 02, 12:00** | `forward` | `forward` | **`reject`** | `Active` (`1.0.0` only—`2.0.0` is `Scheduled`). |
-| **Oct 03, 09:59:55** | `forward` | **`forward-notice`** | `forward` | `Transition` starts one lease margin before `new_content_from`. |
-| **Oct 10, 12:00** | `forward` | **`forward-notice`** | `forward` | `Transition` grace window: both `1.0.0` and `2.0.0` work. |
-| **Nov 02, 10:00:05** | `forward` | **`forward-notice`** | `forward` | Still inside the post-cutoff lease margin. |
-| **Nov 05, 12:00** | `forward` | **`reject`** (`VERDICT_VIOLATION`) | `forward` | `Active` (`2.0.0` head only—`1.0.0` retired). |
-
-Whenever a request relies on the older `1.0.0` during the grace window, the sidecar still forwards it cleanly to the connector **and attaches a `VHub-Verdict` warning header** so callers know when migration is due:
-
-```http
-VHub-Verdict: warning;gate=policy_intake;code="VERDICT_NOT_IN_HEAD";version="1.0.0";sunset=@1793613600
-```
-
----
-
-## Existing Agreements Outlive Retirement
-
-What about an agreement **A1** negotiated on **October 10** under `mob:shareTelemetry`?
-- **Nov 05 (Cutoff)**: Even though new contracts using `mob:shareTelemetry` are now rejected, **A1 keeps working** because it is bound to its captured `1.0.0` snapshot!
-- **Nov 10 (Explicit Revocation)**: Only if `sergio` explicitly revokes `1.0.0` with a written justification does the client emit `AGREEMENT_REVOCATION_SCHEDULED`—and block transfers under A1 once `revoked_from` (request instant + propagation window + lease margin) arrives (`AGREEMENT_VERSION_REVOKED`).
-
----
-
-## Replaying GreenCity `2.0.0` Yourself with a File Clock
-
-<Steps>
-
-### Start the lab with a file clock
-
-Every Alexandria binary accepts `-clock-file` (`--clock-file` on `fake-idp`) so you can fast-forward months in milliseconds:
-
-```bash
-echo 2026-09-01T10:00:00Z > /tmp/clock
-./bin/fake-idp serve --clock-file /tmp/clock
-./bin/alexandria-server -config config/server.yaml -clock-file /tmp/clock
-./bin/alexandria-client -config config/client.yaml -clock-file /tmp/clock
-```
-
-### Author `2.0.0` on Oct 1, then step through Oct 10 and Nov 5
-
-Write `2026-10-01T10:00:00Z` to `/tmp/clock`, mint/refresh your steward identity, propose & approve `/tmp/mobility-v2.0.0.yaml` (`OdrlProfile 2.0.0` with `shareTelemetry` retired + `SpaceProfile 2.0.0`), then write:
-1. `2026-10-10T12:00:00Z > /tmp/clock` → press **`r`** (`Sync now`) → Status shows **`Transition`**; **Explain** accepts `mob:shareTelemetry` with `forward-notice`.
-2. `2026-11-05T12:00:00Z > /tmp/clock` → press **`r`** (`Sync now`) → Status returns to **`Active`** (`2.0.0`); **Explain** rejects `mob:shareTelemetry` with `VERDICT_VIOLATION`.
-
-<Callout type="info">
-Want to inspect the automated Go test? Check `conformance/f6/scenario.go` or run `make demo` at any time.
-</Callout>
-
-</Steps>
-
----
-
-## Next Tutorial
-
-Ready to see how Alexandria handles bad tokens, stale `ETag`s, invalid dates, and hub outages? Continue to **[Tutorial 5: Resilience and Negative Cases](./05-resilience-and-negative-cases)**.
+The last exercise looks at [what goes wrong and how to read it](/docs/tutorials/05-resilience-and-negative-cases).

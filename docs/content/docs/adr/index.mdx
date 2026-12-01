@@ -1,56 +1,14 @@
 ---
-title: Decisions
-description: Architecture Decision Records of Alexandria, the current Vocabulary Hub v0.3.0 decisions and the historical records of the removed identity prototype.
+title: Architecture decisions
+description: The decisions behind Vocabulary Hub 0.4 and the records that explain earlier implementations.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+## Vocabulary Hub 0.4
 
-# Architecture Decision Records (ADRs)
+[ADR 0011](/docs/adr/0011-vhub-v040-specification) explains why the Hub signs slot bindings in the package manifest, how a namespace keeps a stable identity, and why the edge client executes SHACL Core. For the full contracts, read [Vocabulary Hub 0.4](https://github.com/ging/alexandria/blob/main/docs/internal/spec/vocabulary-hub-0.4.md) and [Profile Language 0.4](https://github.com/ging/alexandria/blob/main/docs/internal/spec/profile-language-0.4.md).
 
-A record captures a decision that was expensive to make and would be expensive to reverse: its context, the decision, its consequences and what would change it.
+## Earlier versions
 
-<Callout type="info">
-Records are never rewritten once accepted. A decision that no longer holds is superseded by a later record and keeps its original text.
-</Callout>
+[ADR 0010](/docs/adr/0010-vhub-v030-decisions-and-open-questions) covers version 0.3.0, which introduced namespace stewards, the vocabulary registry and signed releases. [ADR 0009](/docs/adr/0009-vhub-poc-decisions-and-open-questions) records the original Vocabulary Hub proof of concept.
 
----
-
-## Current
-
-| ID | Decision | Status | Date |
-|:---|:---|:---:|:---:|
-| **[0011](./adr/0011-vhub-v040-specification)** | Vocabulary Hub and Profile Language 0.4: semantic naming, slots in the manifest, profile routes, DID document served by the Hub, SHACL Core at the edge, two closed catalogs | `Accepted` | 2026-12-01 |
-
-The normative texts live in [`docs/internal/spec/`](https://github.com/ging/alexandria/tree/main/docs/internal/spec): `vocabulary-hub-0.4.md`, `profile-language-0.4.md`, `future-work.md` and `decisions-0.4.md`.
-
----
-
-## Superseded
-
-| ID | Decision | Status | Date |
-|:---|:---|:---:|:---:|
-| **[0010](./adr/0010-vhub-v030-decisions-and-open-questions)** | Vocabulary Hub v0.3.0 decisions (`DP-1`..`DP-14`), open questions (`Q18`..`Q22`) and specification observations | `Superseded by 0011` | 2026-11-11 |
-| **[0009](./adr/0009-vhub-poc-decisions-and-open-questions)** | Vocabulary Hub v0.2.1 decisions (`DP-1`..`DP-15`) and open questions (`Q1`..`Q17`) | `Superseded by 0010` | 2026-11-09 |
-
----
-
-## Historical: Identity and Wallet Prototype
-
-These records were written for the identity, OIDC and external-wallet prototype that preceded the Vocabulary Hub. That code was removed from the repository; the records are kept unchanged for context.
-
-| ID | Decision | Date |
-|:---|:---|:---:|
-| **[0001](./adr/0001-bounded-contexts-as-in-process-modules)** | Bounded contexts are in-process modules, not services | 2026-08-29 |
-| **[0002](./adr/0002-one-configuration-document)** | One configuration document, overridden from the environment | 2026-08-29 |
-| **[0003](./adr/0003-key-material-lives-in-an-external-wallet)** | Key material lives in an external wallet | 2026-08-31 |
-| **[0004](./adr/0004-authentication-terminated-at-the-node)** | Authentication is terminated at the node, not at the client | 2026-09-01 |
-| **[0005](./adr/0005-tls-terminated-by-a-proxy-in-development-too)** | TLS is terminated by a proxy, in development too | 2026-09-02 |
-| **[0006](./adr/0006-one-image-three-deployment-shapes)** | One image, three deployment shapes | 2026-09-02 |
-| **[0007](./adr/0007-unified-wallet-port-and-identityhub-adapter)** | Unified wallet port and pluggable IdentityHub adapter | 2026-09-07 |
-| **[0008](./adr/0008-enriched-domain-models-mutation-queries-and-structured-errors)** | Enriched domain models, mutation-and-query pattern, and structured upstream errors | 2026-09-09 |
-
----
-
-## Writing One
-
-Copy `docs/adr/template.md`, give it the next number, start with `Status: Proposed` and add a row above.
+Records 0001 through 0008 describe the identity and wallet prototype that preceded the Hub. The [archive](https://github.com/ging/alexandria/tree/main/docs/adr) preserves the reasoning and the original deployment assumptions. When an accepted decision changes, a new record explains what superseded it. The [ADR template](https://github.com/ging/alexandria/blob/main/docs/adr/template.md) gives the structure.

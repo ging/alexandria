@@ -1,47 +1,16 @@
 ---
-title: Tutorials
-description: Five hands-on guides following one cohesive story — the GreenCity Mobility Dataspace (mobility) — across CLI, Authoring Studio, and live Console walkthroughs.
+title: The GreenCity Mobility tutorials
+description: Define the profile of a mobility data space, publish it as a signed release, apply it at a connector and take it through a breaking change.
 ---
 
-import { Card, Cards } from 'fumadocs-ui/components/card';
+GreenCity runs a mobility data space in which bike and scooter operators share fleet telemetry with partner apps. Ana administers the space's Vocabulary Hub. Sergio is the steward of the `mobility` namespace: he maintains the space's profile, which defines the actions partners can ask for and the constraints they can attach. Partners read the published vocabulary, schema and shapes, and some of them run an Edge Client to apply the rules at their connector.
 
-# Hands-On Tutorials — The GreenCity Mobility Story
+The five exercises follow that profile through its life. Start from the repository root. The first exercise needs only Go. The HTTP exercises also use `curl` and `jq`. Each HTTP step has an equivalent in the web Console. The recordings show an earlier release of the interface, so rely on the commands on these pages for current field names and payloads.
 
-To make every piece click together effortlessly, all five tutorials follow **one single dataspace from start to finish**: **GreenCity Mobility (`mobility`)**, a municipal bike and e-scooter authority sharing real-time fleet telemetry with partner apps.
+1. [Compile the mobility profile](/docs/tutorials/01-first-profile-dsl). Read the YAML and inspect the vocabulary, context, JSON Schema and SHACL shapes generated from it.
+2. [Publish the first release](/docs/tutorials/02-hub-governance-lifecycle). Create the namespace, appoint the steward, register the vocabulary and publish version `1.0.0`.
+3. [Apply the release at a connector](/docs/tutorials/03-edge-validation-sidecar). Synchronize an Edge Client and see how it treats an allowed action and a prohibited one.
+4. [Retire an action](/docs/tutorials/04-breaking-changes-and-f6). Publish a breaking version and follow an old request through the grace window, including an existing agreement.
+5. [Diagnose a failure](/docs/tutorials/05-resilience-and-negative-cases). Read a permission error, reproduce a conflicting edit and check what the client does when the Hub is unreachable.
 
-Meet our cast:
-- **`ana` (`vhub-admin`)** — Hub administrator who bootstraps the `mobility` namespace and appoints its policy steward.
-- **`sergio` (Namespace Steward)** — Domain steward who registers vocabularies, authors policy profiles, validates them through the five compiler phases, and publishes releases (`1.0.0` → `2.0.0`).
-- **`alexandria-client`** — The edge validation sidecar guarding GreenCity's DSP connector, syncing signed packages and validating real `ContractRequestMessage` payloads locally.
-
-Every flow includes **copy-pastable YAML/CLI commands** alongside **recorded Console walkthrough videos** so you can learn whichever way feels most natural.
-
----
-
-<Cards>
-  <Card
-    title="1. Authoring Your First Profile"
-    href="./tutorials/01-first-profile-dsl"
-    description="Define GreenCity's OdrlProfile and SpaceProfile in YAML, validate them through the five compiler phases, compile deterministic artifacts, and catch an invalid term retirement."
-  />
-  <Card
-    title="2. Hub Governance & Studio Release"
-    href="./tutorials/02-hub-governance-lifecycle"
-    description="Bootstrap the mobility namespace, upload a Turtle vocabulary, and release 1.0.0 through the bidirectional Authoring Studio and /pub explorer."
-  />
-  <Card
-    title="3. Edge Validation Sidecar"
-    href="./tutorials/03-edge-validation-sidecar"
-    description="Sync alexandria-client immediately on 1.0.0, inspect /offer rule scoping, test DSP 2025-1 requests in Explain, and capture an Agreement."
-  />
-  <Card
-    title="4. Breaking Changes & the Worked Example (F6)"
-    href="./tutorials/04-breaking-changes-and-f6"
-    description="Roll out breaking release 2.0.0 (retiring mob:shareTelemetry) with a 30-day grace window, VHub-Verdict warnings, cutoff enforcement, and revocation."
-  />
-  <Card
-    title="5. Resilience & Negative Cases"
-    href="./tutorials/05-resilience-and-negative-cases"
-    description="Trigger real auth, ETag concurrency, governance, and degraded/fail-closed errors and verify every code against the conformance catalog."
-  />
-</Cards>
+The repository also includes [five Jupyter notebooks](https://github.com/ging/alexandria/tree/main/tutorial) that cover the same ground with their own isolated lab.
