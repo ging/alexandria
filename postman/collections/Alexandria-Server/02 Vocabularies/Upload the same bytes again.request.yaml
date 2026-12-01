@@ -1,0 +1,28 @@
+$kind: http-request
+description: Identical bytes keep the existing revision.
+method: PUT
+url: '{{hubUrl}}/v1/namespaces/{{namespace}}/vocabularies/mobility-vocab/content'
+order: 3000
+headers:
+- key: Content-Type
+  value: text/turtle
+body:
+  type: text
+  content: |
+    @prefix mob: <https://mobility.example/ns/> .
+    @prefix odrl: <http://www.w3.org/ns/odrl/2/> .
+    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+    mob:shareTelemetry a odrl:Action ;
+        rdfs:label "Share Telemetry"@en .
+
+    mob:region a odrl:LeftOperand ;
+        rdfs:label "Authorized Region"@en .
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      pm.expect(pm.response.json().n).to.eql(1);
+    });

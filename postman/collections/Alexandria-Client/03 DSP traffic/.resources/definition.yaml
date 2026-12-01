@@ -1,0 +1,5 @@
+$kind: request-group
+description: 'Messages sent to the dsp-ingress listener. The connector only receives what the client forwards.
+
+  For the warning and the agreement, move the clock into the grace window of 2.0.0 first:  echo 2026-10-10T12:00:00Z > var/clock  and run 01 / Synchronize now.'
+order: 3000

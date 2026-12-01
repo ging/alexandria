@@ -1,0 +1,11 @@
+$kind: http-request
+method: POST
+url: '{{hubUrl}}/v1/namespaces/{{namespace}}/vocabularies/dcat-ap-context:refresh'
+order: 5000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200 or 201', () => {
+      pm.expect([200, 201]).to.include(pm.response.code);
+    });

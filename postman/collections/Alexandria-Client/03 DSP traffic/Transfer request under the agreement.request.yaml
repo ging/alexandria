@@ -1,0 +1,27 @@
+$kind: http-request
+method: POST
+url: '{{clientIngress}}/transfers/request'
+order: 8000
+headers:
+- key: Content-Type
+  value: application/json
+body:
+  type: text
+  content: |
+    {
+      "@context": [
+        "https://w3id.org/dspace/2025/1/context.jsonld"
+      ],
+      "@type": "TransferRequestMessage",
+      "consumerPid": "urn:uuid:0b6f1c2e-8d3a-4e57-a1f9-64c2d7e9b380",
+      "agreementId": "urn:uuid:7f3e2a10-5c4b-4d8e-9f61-2b0c8d4e1a77",
+      "format": "HTTP_PULL",
+      "callbackAddress": "https://partner.example/dsp/callback"
+    }
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+    });

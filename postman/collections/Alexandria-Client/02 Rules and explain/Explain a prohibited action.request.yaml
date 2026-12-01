@@ -1,0 +1,44 @@
+$kind: http-request
+method: POST
+url: '{{clientAdmin}}/rules:explain'
+order: 4000
+headers:
+- key: Content-Type
+  value: application/json
+body:
+  type: text
+  content: |-
+    {
+      "listener": "dsp-ingress",
+      "method": "POST",
+      "path": "/negotiations/{{providerPid}}/request",
+      "body": {
+        "@context": [
+          "https://w3id.org/dspace/2025/1/context.jsonld",
+          "https://mobility.example/odrl/profile/mobility/context.jsonld"
+        ],
+        "@type": "ContractRequestMessage",
+        "providerPid": "urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab",
+        "consumerPid": "urn:uuid:32541fe6-c580-409e-85a8-8a9a32fbe833",
+        "callbackAddress": "https://partner.example/dsp/callback",
+        "offer": {
+          "@type": "Offer",
+          "@id": "urn:uuid:d526561f-528e-4d5a-ae12-9a9dd9b7a815",
+          "profile": "https://mobility.example/odrl/profile/mobility",
+          "target": "https://mobility.example/datasets/telemetry",
+          "permission": [
+            {
+              "action": "delete"
+            }
+          ]
+        }
+      }
+    }
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      pm.expect(pm.response.json().action).to.eql('reject');
+    });

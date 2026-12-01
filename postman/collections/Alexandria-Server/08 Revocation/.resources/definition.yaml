@@ -1,0 +1,5 @@
+$kind: request-group
+description: 'Before running this folder, move the lab clock:  echo 2026-11-10T00:00:00Z > var/clock
+
+  Revocation affects existing agreements. Run it last.'
+order: 9000

@@ -1,0 +1,40 @@
+$kind: http-request
+method: POST
+url: '{{clientIngress}}/negotiations/{{consumerPid}}/agreement'
+order: 5000
+headers:
+- key: Content-Type
+  value: application/json
+body:
+  type: text
+  content: |
+    {
+      "@context": [
+        "https://w3id.org/dspace/2025/1/context.jsonld",
+        "https://mobility.example/odrl/profile/mobility/context.jsonld"
+      ],
+      "@type": "ContractAgreementMessage",
+      "providerPid": "urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab",
+      "consumerPid": "urn:uuid:32541fe6-c580-409e-85a8-8a9a32fbe833",
+      "agreement": {
+        "@type": "Agreement",
+        "@id": "urn:uuid:7f3e2a10-5c4b-4d8e-9f61-2b0c8d4e1a77",
+        "profile": "https://mobility.example/odrl/profile/mobility",
+        "target": "https://mobility.example/datasets/telemetry",
+        "assigner": "https://mobility.example/party/authority",
+        "assignee": "https://partner.example/party/app",
+        "timestamp": "2026-10-10T12:00:00Z",
+        "permission": [
+          {
+            "action": "https://mobility.example/ns/shareTelemetry"
+          }
+        ]
+      }
+    }
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+    });

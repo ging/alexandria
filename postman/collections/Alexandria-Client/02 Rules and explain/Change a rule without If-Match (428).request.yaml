@@ -1,0 +1,45 @@
+$kind: http-request
+method: PUT
+url: '{{clientAdmin}}/rules/contract-request'
+order: 8000
+headers:
+- key: Content-Type
+  value: application/json
+body:
+  type: text
+  content: |-
+    {
+      "id": "contract-request",
+      "priority": 110,
+      "listener": "dsp-ingress",
+      "match": {
+        "method": "POST",
+        "path": "/negotiations/{providerPid}/request",
+        "body": [
+          {
+            "pointer": "/@type",
+            "one_of": [
+              "ContractRequestMessage",
+              "dspace:ContractRequestMessage"
+            ]
+          }
+        ]
+      },
+      "message": "ContractRequestMessage",
+      "verify": {
+        "gates": [
+          "dsp_message",
+          "policy_intake"
+        ],
+        "select": "/offer"
+      },
+      "mode": "enforce"
+    }
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('428', () => {
+      pm.response.to.have.status(428);
+      pm.expect(pm.response.json().code).to.eql('API_PRECONDITION_REQUIRED');
+    });

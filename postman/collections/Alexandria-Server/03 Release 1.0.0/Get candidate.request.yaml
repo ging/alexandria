@@ -5,4 +5,8 @@ order: 6000
 scripts:
 - type: afterResponse
   language: text/javascript
-  code: pm.test('200 open candidate', () => pm.response.to.have.status(200));
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      pm.expect(pm.response.json().version).to.eql('1.0.0');
+    });

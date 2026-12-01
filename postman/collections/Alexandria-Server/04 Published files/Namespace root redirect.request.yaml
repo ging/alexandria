@@ -1,0 +1,12 @@
+$kind: http-request
+description: Redirects to the current ODRL context.
+method: GET
+url: '{{hubUrl}}/pub/{{namespace}}'
+order: 3000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('303 or followed', () => {
+      pm.expect([200, 303]).to.include(pm.response.code);
+    });
