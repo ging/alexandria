@@ -3,7 +3,7 @@ kind: OdrlProfile
 
 profile:
   id: https://salud.example/odrl/profile/secondary-use
-  version: 0.3.0
+  version: 1.0.0
   title:
     en: Health Data Secondary Use Profile
     es: Perfil de uso secundario de datos de salud

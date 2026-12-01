@@ -1,179 +1,161 @@
-\chapter{Revisión de la parte de SHACL}
+\chapter{SHACL en el borde}
 \label{ch:shacl}
 
-\section{Qué está hecho y qué no}
+Este capítulo cuenta cómo las \emph{shapes} pasaron de publicarse sin que nadie las ejecutara a validar cada
+mensaje en el cliente. Tiene tres partes: la revisión que se hizo sobre la 0.3.0, lo que la especificación 0.4
+decidió a partir de ella y cómo funciona hoy.
 
-\noindent\begin{tabularx}{\linewidth}{@{}L{5.6cm}C{1.5cm}Y@{}}
+\section{De dónde se venía}
+
+En la 0.3.0 el compilador emitía \cod{shapes.ttl} y el hub lo publicaba firmado, pero ningún componente lo
+ejecutaba. El cliente, ante un artefacto \cod{shacl}, solo expandía el JSON-LD (para detectar
+\cod{CONTEXT_NOT_IN_PACKAGE}) y anotaba el aviso \cod{POC_EVAL_UNSUPPORTED_ROLE}. El código
+\cod{VERDICT_SHACL_WARNING} era inalcanzable y el compilador solo contaba corchetes en el Turtle.
+
+La revisión tomó 27 ofertas compactas contra el perfil de medida y validó cada una dos veces: contra
+\cod{schema.json} con \cod{jsonschema} y contra \cod{shapes.ttl} con \cod{pyshacl}~0.40.2, tras expandir el
+JSON-LD. El banco está en \cod{examples/shacl/harness.py}. Las \emph{shapes} resultaron ser SHACL válido y
+coincidieron con el esquema en 23 de los 27 casos. Las cuatro divergencias, y una quinta del perfil de salud,
+salían de reglas que un artefacto tenía y el otro no:
+
+\noindent\begin{tabularx}{\linewidth}{@{}L{6.6cm}C{1.6cm}C{1.6cm}Y@{}}
 \toprule
-\textbf{Pieza} & \textbf{Estado} & \textbf{Dónde} \\
+\textbf{Oferta} & \textbf{Esquema} & \textbf{SHACL} & \textbf{Causa} \\
 \midrule
-Emisión de \cod{shapes.ttl} por perfil & \si & \cod{internal/dsl/emit_shacl.go} \\
-Emisión de \cod{space/shacl-union.ttl} & \si & \cod{internal/dsl/compile.go:336} \\
-Comprobación de las \emph{shapes} al compilar & parcial & Solo estructura: \cod{internal/dsl/turtle_check.go} \\
-Ejecución de SHACL en el cliente & \no & \cod{evaluator_poc/evaluator.go:88}: expande el JSON-LD y anota un aviso \\
-Avisos de severidad \cod{sh:Warning} en el veredicto & \no & \cod{VERDICT_SHACL_WARNING} es inalcanzable; \cod{ShaclWarnings} (\cod{classify.go:43}) nunca se activa \\
+Perfil no declarado & \falla & \pasa & Ninguna \emph{shape} exigía \cod{odrl:profile}. \\
+Fecha tipada con forma léxica inválida & \pasa & \falla & El esquema no miraba la forma léxica. \\
+Regla sin acción & \pasa & \falla & El esquema no exigía \cod{action}. \\
+Entero tipado con forma léxica inválida & \pasa & \falla & Como la fecha. \\
+Restricción sin operando derecho ni referencia (salud) & \falla & \pasa & La \emph{shape} no exigía uno de los dos. \\
 \bottomrule
 \end{tabularx}
 
 \medskip
-En resumen: las \emph{shapes} se generan y se publican firmadas, pero \textbf{nadie las ha ejecutado nunca}, ni
-el compilador ni el cliente. Esta revisión es la primera vez que pasan por un motor SHACL.
+Las correcciones de la revisión (commits \cod{78f627e} y \cod{8c44daa}) igualaron los dos artefactos sin tocar
+la dependencia: \cod{gen:ProfileShape} y \cod{gen:ConstraintShape} nuevas, \cod{action} obligatoria en el
+esquema con lista cerrada, patrones de forma léxica en los valores tipados, mensajes dentro de cada
+\emph{property shape} y el aviso del núcleo solo para \cod{use} y \cod{transfer}. Repetido el banco, esquema y
+\emph{shapes} coincidieron en las 27 ofertas. Quedaron abiertos los hallazgos que necesitaban un motor o una
+decisión del lenguaje.
 
-\section{Método}
+\section{Lo que decidió la especificación 0.4}
 
-Se han tomado 27 ofertas ODRL compactas y cada una se ha validado dos veces: contra \cod{schema.json} con
-\cod{jsonschema}, y contra \cod{shapes.ttl} con \cod{pyshacl}~0.40.2 tras expandir el JSON-LD con el contexto
-generado. El banco de pruebas es \cod{examples/shacl/harness.py}.
+\noindent\begin{tabularx}{\linewidth}{@{}L{5.2cm}Y@{}}
+\toprule
+\textbf{Decisión} & \textbf{Consecuencia} \\
+\midrule
+El cliente \textbf{debe} ejecutar los artefactos \cod{shacl} & Un \emph{binding} obligatorio cubierto con \cod{shacl} valida de verdad. Desaparece \cod{GATE_SHACL_ONLY}, que avisaba de lo contrario. \\
+Se exige SHACL Core completo & El compilador rechaza SHACL-SPARQL, SHACL-AF y SHACL-JS, también en copias vendorizadas (\cod{SHACL_UNSUPPORTED_FEATURE}). \\
+La paridad es una comprobación de compilación & La fase \cod{artifacts} genera un corpus por firma y exige el mismo veredicto a los dos artefactos (\cod{PARITY_MISMATCH}). \\
+\cod{scheme} se resuelve al compilar & Nuevo campo \cod{in_scheme}; la firma se expande a la lista de miembros. La \emph{shape} imposible sobre \cod{skos:inScheme} desaparece. \\
+Motor: goRDFlib & Go puro, licencia BSD-3, pasa la batería de tests SHACL del W3C. Obligó a cambiar el \emph{fork} \cod{trustbloc/json-gold} por \cod{json-gold} v0.9.1 oficial. \\
+\cod{dsp_message} sigue solo con JSON Schema & No hay \emph{shapes} de DSP que vendorizar. \\
+Despliegue gradual & El operador puede poner \cod{shacl: warn} u \cod{off} mientras despliega; solo \cod{enforce} es conforme. \\
+\bottomrule
+\end{tabularx}
+
+\begin{bajoElCapo}[Dónde vive]
+\cod{internal/core/shacl} envuelve goRDFlib: compila las \emph{shapes} una vez, valida un grafo en N-Quads y
+devuelve resultados con su severidad. \cod{internal/core/jsonld} convierte un mensaje a N-Quads con el mismo
+cargador sin red que se usa para expandir, así que SHACL ve exactamente la expansión que comprueba
+\cod{CONTEXT_NOT_IN_PACKAGE}. Lo usan el compilador (\cod{internal/dsl/parity.go}) y el evaluador del cliente
+(\cod{internal/client/adapters/evaluator}), que sustituye a \cod{evaluator_poc}.
+\end{bajoElCapo}
+
+\section{En el compilador}
+
+Cada compilación pasa por cuatro comprobaciones nuevas en la fase \cod{artifacts}:
+
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+  \item Todo Turtle se analiza con un analizador RDF.
+  \item Toda \emph{shape}, generada o vendorizada, usa solo SHACL Core.
+  \item El motor compila las \emph{shapes} sin errores de forma.
+  \item Para cada perfil se genera un corpus de paridad: una oferta mínima válida, una sin perfil declarado, una
+        con una acción desconocida y, por cada firma, una restricción válida, otra con un operador fuera de la
+        firma y otra con un valor fuera de su enumeración o de su forma léxica. Cada oferta pasa por
+        \cod{schema.json} y por \cod{shapes.ttl}, y los dos tienen que coincidir con el resultado esperado.
+\end{enumerate}
+
+Con el perfil de medida, las cinco firmas dan 18 ofertas. Ninguna discrepa:
 
 \begin{lstlisting}[style=sh]
-python3 -m venv /tmp/venv && /tmp/venv/bin/pip install pyshacl jsonschema
-/tmp/venv/bin/python shacl/harness.py /tmp/metering/profiles/odrl/metering/1.0.0 -v
+../../../bin/alexandriac validate dsl/metering-1.0.0.yaml
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+ok: 1 documents valid
 \end{lstlisting}
 
-El contexto de ODRL que usa el banco es una copia mínima escrita a mano, para no depender de la red.
+La revisión de la 0.3.0 comparaba los artefactos a mano, con un motor externo, una vez. Ahora cada borrador que
+sube al hub repite la comparación con el motor que luego usará el cliente.
 
-\section{Resultados}
+\section{En el cliente}
 
-Primera conclusión, y es buena: las \emph{shapes} generadas son SHACL válido, el motor las carga sin errores y
-\textbf{coinciden con el esquema en 21 de 27 casos}. El diseño de \cod{emit_shacl.go} es correcto en lo esencial.
+El evaluador aplica cada artefacto \cod{shacl} así:
 
-\begin{longtable}{@{}C{0.7cm}L{7.6cm}C{1.6cm}C{2.5cm}C{1.4cm}@{}}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+  \item Expande el mensaje entero con los contextos que declara el manifiesto, y nada más. Un contexto ajeno es
+        \cod{CONTEXT_NOT_IN_PACKAGE}.
+  \item Lo convierte a N-Quads. El grafo de datos es solo el mensaje.
+  \item Valida con las \emph{shapes} del paquete, compiladas la primera vez y reutilizadas, con un límite de
+        tiempo.
+  \item Traduce cada resultado conservando su severidad: \cod{sh:Violation} es una violación del slot;
+        \cod{sh:Warning} activa \cod{VERDICT_SHACL_WARNING}, que es informativo y no cambia la acción.
+  \item Si el motor falla, cierra: el hallazgo es una violación.
+\end{enumerate}
+
+El laboratorio de los capítulos anteriores ya lo mostró. Un mensaje inválido recibe dos descripciones de cada
+fallo, una por artefacto:
+
+\begin{lstlisting}[style=out]
+--- m4-invalid
+rule=contract-request state=Active action=reject code=VERDICT_VIOLATION
+  gate=policy_intake  class=violation codes=['VERDICT_VIOLATION'] matched=None
+     - Violation json-schema /permission/0/action value must be one of 'aggregate', 'odrl:aggregate', 'http://www.w3.org/ns/odrl/2/aggregate', 'anonymize', 'odrl:anonymize', 'http://www.w3.org/ns/odrl/2/anonymize', … (21 allowed values)
+     - Violation json-schema /permission/1/constraint/0/operator value must be one of 'gteq', 'odrl:gteq', 'http://www.w3.org/ns/odrl/2/gteq', 'gt', 'odrl:gt', 'http://www.w3.org/ns/odrl/2/gt'
+     - Violation shacl  Constraint enr:minAggregation: signature not respected.
+     - Violation shacl http://www.w3.org/ns/odrl/2/action Action not allowed by profile metering.
+\end{lstlisting}
+
+Y el término obsoleto de la 1.1.0 llega por fin a quien lo usa, como aviso informativo:
+
+\begin{lstlisting}[style=out]
+--- m2-profiling, 23 de septiembre, 1.1.0 vigente
+  gate=policy_intake  class=ok        codes=['VERDICT_SHACL_WARNING'] matched=1.1.0
+     - Warning shacl http://www.w3.org/ns/odrl/2/action Deprecated term of profile metering.
+\end{lstlisting}
+
+\begin{trampaHabitual}[\texttt{sh:conforms} no sirve para clasificar]
+En SHACL, \cod{sh:conforms} es falso si hay \emph{cualquier} resultado, también de severidad \cod{sh:Warning}.
+El evaluador clasifica por \cod{sh:resultSeverity}: con solo avisos, el mensaje pasa.
+\end{trampaHabitual}
+
+\section{Estado de los hallazgos de la revisión}
+
+\noindent\begin{tabularx}{\linewidth}{@{}L{6.3cm}C{2.2cm}Y@{}}
 \toprule
-\textbf{N.º} & \textbf{Oferta} & \textbf{Esquema} & \textbf{SHACL} & \textbf{¿Igual?} \\
+\textbf{Hallazgo} & \textbf{Estado} & \textbf{Cómo} \\
 \midrule
-\endhead
-01 & Oferta válida & \pasa & \pasa & \si \\
-02 & Acción ajena (\cod{sell}) & \falla & \falla, más aviso & \si \\
-03 & Operador fuera de la firma & \falla & \falla & \si \\
-04 & Literal de tipo equivocado & \falla & \falla & \si \\
-05 & Finalidad fuera de la lista & \falla & \falla & \si \\
-06 & \cod{isAnyOf} con dos regiones & \pasa & \pasa & \si \\
-07 & Acción del núcleo (\cod{use}) & \pasa & \pasa, con aviso & \si \\
-08 & \textbf{Perfil no declarado} & \falla & \pasa & \no \\
-09 & Restricción lógica \cod{and} & \pasa & \pasa & \si \\
-10 & Restricción lógica con hoja inválida & \falla & \falla & \si \\
-11 & Fecha como cadena sin tipar & \falla & \falla & \si \\
-12 & Fecha tipada & \pasa & \pasa & \si \\
-13 & Entero como valor tipado & \pasa & \pasa & \si \\
-14 & Decimal donde va un entero & \falla & \falla & \si \\
-15 & Referencia no permitida & \falla & \falla & \si \\
-16 & Operando izquierdo ajeno & \falla & \falla & \si \\
-17 & Dos valores sin operador de conjunto & \falla & \falla & \si \\
-18 & \cod{eq} con dos finalidades & \pasa & \pasa & \si \\
-19 & Finalidad como cadena, no \cod{@id} & \falla & \falla & \si \\
-20 & Deber con acción ajena & \falla & \falla, más aviso & \si \\
-21 & Acción como objeto con \cod{@id} & \pasa & \pasa & \si \\
-22 & \textbf{Fecha tipada con forma léxica inválida} & \pasa & \falla & \no \\
-23 & Prohibición de un término obsoleto (1.1.0) & \pasa & \pasa, con aviso & \si \\
-24 & \textbf{Regla sin acción} & \pasa & \falla & \no \\
-25 & \textbf{Entero tipado con forma léxica inválida} & \pasa & \falla & \no \\
-26 & Permiso con término obsoleto (1.1.0) & \pasa & \pasa, con aviso & \si \\
-27 & Finalidad \cod{research} bajo la 1.0.0 & \falla & \falla & \si \\
+H1. Un slot validado solo con SHACL no validaba nada & cerrado & El cliente ejecuta SHACL. \\
+H2. El compilador no comprobaba que las \emph{shapes} fueran SHACL & cerrado & Analizador RDF, SHACL Core y compilación de las \emph{shapes} en \cod{artifacts}. \\
+H3. Esquema y \emph{shapes} divergían & cerrado & Corregido en la revisión y vigilado por \cod{PARITY_MISMATCH}. \\
+H4. Avisos espurios del núcleo & cerrado & Corregido en la revisión. \\
+H5. Mensajes perdidos & cerrado & Corregido en la revisión. \\
+H6. \cod{shacl-union.ttl} no se puede consumir por gate & abierto & Sigue siendo informativo; \cod{SHACL_UNION_CONFLICT}, inalcanzable, se quitó del lenguaje. \\
+H7. \cod{scheme} imposible de cumplir & cerrado & \cod{in_scheme} y expansión al compilar. \\
+H8. El aviso del PoC salía del sistema & cerrado & \cod{POC_EVAL_UNSUPPORTED_ROLE} ya no existe. \\
+H9. Detalles & en parte & \cod{profile/slots.json} ya no existe; siguen abiertos la cardinalidad con operadores de conjunto y los objetivos \cod{odrl:consequence} y \cod{odrl:remedy}. \\
 \bottomrule
-\end{longtable}
+\end{tabularx}
 
-A estas se suma un caso del perfil de salud: una restricción sobre \cod{dataPermit} \textbf{sin operando derecho
-ni referencia} pasa en SHACL y falla en el esquema.
-
-\section{Hallazgos}
-
-Ordenados por gravedad. H1 y H2 son la carencia; H3 a H9 son defectos que solo se ven al ejecutar.
-
-\begin{hallazgo}{H1 (alta). Un slot obligatorio validado solo con SHACL no valida nada}
-En el cliente, un artefacto de rol \cod{shacl} produce una expansión JSON-LD y un hallazgo \cod{Info}
-(\cod{evaluator.go:88-90}). Si un \emph{binding} \cod{mandatory} enlaza \emph{únicamente}
-\cod{shacl} a un gate, ese gate acepta cualquier política que use contextos del paquete. Lo confirma el propio
-test del repositorio \cod{TestShaclIsReportedAsUnsupportedInfo}, que espera \cod{Pass} verdadero.
-
-Es exactamente lo que hace \cod{internal/dsl/testdata/demo.space.yaml}: \cod{shacl} en \cod{policy_intake}.
-Compila, se publica como obligatorio y no controla nada. \emph{Propuesta inmediata}, sin motor SHACL: que el
-compilador avise cuando un \emph{binding} obligatorio no tenga ningún \cod{json-schema} en alguno de sus gates.
-\end{hallazgo}
-
-\begin{hallazgo}{H2 (alta). N5 no comprueba que las shapes sean SHACL}
-\cod{checkTurtle} cuenta corchetes, comillas e IRI. No analiza Turtle (falla con cadenas de triple comilla, que
-\cod{extra_turtle} puede traer) y no carga las \emph{shapes}. Un error en un emisor se publicaría firmado.
-\end{hallazgo}
-
-\begin{hallazgo}{H3 (media). Los dos artefactos no dicen lo mismo en cinco casos}
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-  \item \textbf{Caso 08.} Ninguna \emph{shape} exige \cod{odrl:profile}. El esquema sí. Una política que no
-        declara el perfil pasaría el gate SHACL.
-  \item \textbf{Caso 24.} \cod{gen:ActionShape} exige \texttt{sh:minCount 1} en \cod{odrl:action}; el esquema no
-        marca \cod{action} como obligatorio en \cod{Rule} (\cod{emit_json.go}).
-  \item \textbf{Casos 22 y 25.} El esquema acepta cualquier cadena en \cod{@value}; SHACL comprueba la forma
-        léxica del tipo. Aquí SHACL es el estricto.
-  \item \textbf{Referencias.} Con \texttt{allow\_reference: true}, la \emph{shape} no exige «al menos uno de
-        \cod{rightOperand} o \cod{rightOperandReference}»; el esquema sí.
-\end{itemize}
-Mientras solo se ejecute el esquema no tiene efecto. El día que se ejecuten los dos, el mismo mensaje tendrá dos
-veredictos.
-\end{hallazgo}
-
-\begin{hallazgo}{H4 (media). \texttt{sh:conforms} es falso con solo avisos, y hay avisos espurios}
-En SHACL, \cod{sh:conforms} es falso si hay \emph{cualquier} resultado, también de severidad \cod{sh:Warning}
-(casos 07, 23 y 26). Quien implemente el gate tiene que clasificar por \cod{sh:resultSeverity}, no por
-\cod{sh:conforms}.
-
-Además, \cod{gen:ActionCoreShape} (\cod{emit_shacl.go:26}) avisa «las acciones del núcleo se ignoran» también
-para una acción que no es del núcleo ni del perfil (casos 02 y 20): la misma acción produce una violación y un
-aviso con un mensaje que no le corresponde.
-\end{hallazgo}
-
-\begin{hallazgo}{H5 (baja). Los mensajes de tres shapes se pierden}
-En \cod{gen:ActionShape}, \cod{gen:ActionCoreShape} y \cod{gen:LeftOperandShape}, \cod{sh:message} está en el
-\cod{NodeShape}, pero la restricción está en una \emph{property shape} anónima anidada. El resultado sale con el
-mensaje genérico del motor («Value odrl:sell not in list…») y con un nodo anónimo como \cod{sh:sourceShape}: no
-se puede saber qué \emph{shape} con nombre falló. Las \cod{gen:Sig_*} y la de obsolescencia sí conservan su
-mensaje. \emph{Arreglo}: mover \cod{sh:message} dentro de la \emph{property shape}.
-\end{hallazgo}
-
-\begin{hallazgo}{H6 (media). \texttt{shacl-union.ttl} no se puede consumir por gate}
-El gate solo figura en comentarios (\texttt{\# gate policy\_intake · slot odrl · …}), que un analizador RDF
-descarta. Un artefacto enlazado a dos gates se concatena dos veces. Y \cod{SHACL_UNION_CONFLICT}
-(\cod{compile.go:355}) es inalcanzable: solo mira el slot \cod{odrl}, y \cod{SLOT_DUP} garantiza un único
-\emph{binding} por slot. Hoy el fichero equivale a \cod{shapes.ttl} (223 tripletas ambos) y ningún componente lo
-lee.
-\end{hallazgo}
-
-\begin{hallazgo}{H7 (media). \texttt{scheme} genera una shape que nunca puede cumplirse}
-\cod{emit_shacl.go:98} emite \texttt{sh:node [ sh:property [ sh:path skos:inScheme ; sh:hasValue … ] ]}. Pero
-ningún campo del lenguaje declara la pertenencia a un esquema, \cod{vocab.ttl} no emite \cod{skos:inScheme}, y
-el grafo de datos de una política no contiene el vocabulario. El compilador ya avisa
-(\cod{SIG_SCHEME_UNSUPPORTED}); convendría que fuera un error hasta que exista el campo.
-\end{hallazgo}
-
-\begin{hallazgo}{H8 (baja). El aviso del PoC sale del sistema}
-\cod{POC_EVAL_UNSUPPORTED_ROLE} aparece en el \cod{reason} del error DSP que recibe la contraparte
-(\cod{decide.go:148}, que copia todos los hallazgos sin filtrar por severidad), y el evento \cod{vhub.sync} que
-lo anuncia lleva \texttt{"severity":"error"} aunque el hallazgo es \cod{Info}.
-\end{hallazgo}
-
-\begin{hallazgo}{H9 (baja). Detalles}
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-  \item Una firma con un operador de conjunto relaja la cardinalidad para \emph{todos} sus operadores: \cod{eq}
-        con dos valores pasa (caso 18), en los dos artefactos.
-  \item \cod{profile/slots.json} repite el gate cuando dos roles lo comparten:
-        \texttt{["policy\_intake","policy\_intake"]} (\cod{compiler_dsl/compiler.go:97}).
-  \item Los objetivos de las \emph{shapes} no cubren \cod{odrl:consequence} ni \cod{odrl:remedy}.
-\end{itemize}
-\end{hallazgo}
-
-\section{Qué haría falta para cerrarlo}
+\section{Qué queda}
 
 \begin{enumerate}[leftmargin=*, itemsep=3pt]
-  \item \textbf{Sin motor, ya.} Corregir H5 y H4 en el emisor, igualar esquema y \emph{shapes} (H3), filtrar
-        H8, y añadir el aviso de H1. Son cambios pequeños en \cod{emit_shacl.go}, \cod{emit_json.go},
-        \cod{decide.go} y \cod{space.go}.
-  \item \textbf{Una prueba de equivalencia en CI.} El banco de este capítulo, convertido en test: cada fila
-        declara el resultado esperado en ambos artefactos. Puede vivir fuera del módulo Go, con pySHACL, sin
-        tocar las dependencias permitidas.
-  \item \textbf{Elegir motor.} Las opciones que recoge \cod{PROFILES_DSL.md} siguen siendo las reales:
-        goRDFlib en Go, reciente y de un solo autor; o un proceso auxiliar con pySHACL o Jena detrás del puerto
-        \cod{app.Evaluator}. La arquitectura hexagonal ya lo permite: es un adaptador nuevo junto a
-        \cod{evaluator_poc}.
-  \item \textbf{Cablear severidades.} Violación de un slot obligatorio: violación. \cod{sh:Warning}:
-        \cod{ShaclWarnings} y \cod{VERDICT_SHACL_WARNING}. Con eso el aviso de obsolescencia del
-        capítulo~\ref{ch:evolucion} llegaría por fin a quien usa el término.
-  \item \textbf{N5 semántico.} Cargar las \emph{shapes} generadas con el mismo motor al compilar.
+  \item \textbf{Un segundo motor en CI.} La paridad se comprueba con goRDFlib, que es el motor del cliente. El
+        banco de pySHACL de \cod{examples/shacl/harness.py} no se ha repetido para la 0.4; convertirlo en un
+        test que compare los dos motores daría una prueba independiente.
+  \item \textbf{Dependencia de un solo mantenedor.} goRDFlib es reciente y lo mantiene sobre todo una persona.
+        La versión está fijada en \cod{go.mod}, y el motor está detrás de \cod{internal/core/shacl}, así que
+        cambiarlo no toca ni el compilador ni el cliente.
+  \item \textbf{SHACL para \cod{dsp_message}} cuando existan \emph{shapes} de DSP que vendorizar.
+  \item \textbf{La forma de \cod{shacl-union.ttl}} (H6) y los detalles de H9.
 \end{enumerate}

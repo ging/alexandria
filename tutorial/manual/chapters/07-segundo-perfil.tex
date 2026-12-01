@@ -1,7 +1,7 @@
 \chapter{Un segundo perfil: uso secundario de datos de salud}
 \label{ch:salud}
 
-El perfil de medida es deliberadamente regular. Este segundo ejemplo, \cod{examples/dsl/health-0.3.0.yaml},
+El perfil de medida es deliberadamente regular. Este segundo ejemplo, \cod{examples/dsl/health-1.0.0.yaml},
 enseña las piezas del lenguaje que aquel no necesita. El dominio es el uso secundario de datos de salud: un
 organismo de acceso emite un permiso de datos, y los datos se tratan en un entorno seguro, seudonimizados y con
 finalidades tasadas.
@@ -114,17 +114,23 @@ Las acciones siguen cerradas, pero una política puede llevar operandos izquierd
 que sí conoce se siguen validando contra su firma. En \cod{shapes.ttl} desaparece \cod{gen:LeftOperandShape}, y
 en \cod{schema.json} desaparece la enumeración de \cod{leftOperand}.
 
-Es la opción razonable para un perfil joven, versión \cod{0.3.0}, que todavía no sabe qué restricciones va a
-necesitar. Cerrar la lista más adelante será un cambio mayor.
+Es la opción razonable para un perfil joven que todavía no sabe qué restricciones va a necesitar. Cerrar la lista
+más adelante será un cambio mayor.
+
+\begin{notaPractica}[Un perfil joven también empieza en 1.0.0]
+Hasta la 0.3.0 este perfil era la versión 0.3.0. La especificación 0.4 prohíbe la versión mayor 0: en SemVer una
+menor de la 0 puede romper, pero el hub calcula la clase de cambio solo con la mayor, y una 0.4.0 habría pasado
+por compatible aunque retirara términos. Un perfil que explora empieza en 1.0.0 y sube la mayor cuando restringe.
+\end{notaPractica}
 
 \section{Los avisos}
 
 \begin{lstlisting}[style=sh]
-../../../bin/alexandriac validate dsl/health-0.3.0.yaml
+../../../bin/alexandriac validate dsl/health-1.0.0.yaml
 \end{lstlisting}
 \begin{lstlisting}[style=out]
-warning SIG_OPERATOR_TYPE            health-0.3.0.yaml#1:28 /adopted/left_operands/1/signature/operators/0 lteq on xsd:duration is only partially ordered
-warning ACTION_INCLUDED_IN_MISSING   health-0.3.0.yaml#1:37 /terms/1 action reidentify has no included_in
+warning structure  SIG_OPERATOR_TYPE            health-1.0.0.yaml#1:28 /adopted/left_operands/1/signature/operators/0 lteq on xsd:duration is only partially ordered
+warning structure  ACTION_INCLUDED_IN_MISSING   health-1.0.0.yaml#1:37 /terms/1 action reidentify has no included_in
 ok: 1 documents valid
 \end{lstlisting}
 
@@ -167,7 +173,7 @@ acción que solo aparecerá en prohibiciones, y no se quiere que un permiso gene
 \toprule
 \textbf{Decisión} & \textbf{Medida (Flexgrid)} & \textbf{Salud} \\
 \midrule
-Madurez & 1.0.0, vocabulario estable & 0.3.0, aún en exploración \\
+Madurez & Vocabulario estable & Aún en exploración \\
 Lista de operandos & Cerrada & Abierta \\
 Enumeraciones & De IRI, con términos definidos & De IRI y de literales \\
 Operadores & Solo los de ODRL & Uno propio \\
@@ -182,7 +188,6 @@ Avisos del compilador & Ninguno & Dos, ambos asumidos \\
         el valor?
   \item Añade \texttt{included\_in: odrl:use} a \cod{reidentify} y piensa qué significaría para una oferta que
         permite \cod{odrl:use} y prohíbe \cod{reidentify}.
-  \item Escribe un \cod{SpaceProfile} para este perfil. Recuerda que \texttt{"\textasciicircum{}0.3"} con versión mayor 0 fija la
-        versión menor.
+  \item Escribe un \cod{SpaceProfile} para este perfil. Recuerda que el \emph{binding} interno no lleva rango.
 \end{enumerate}
 \end{retos}

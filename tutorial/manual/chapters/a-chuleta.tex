@@ -65,6 +65,7 @@ post /transfers/request t1-transfer
 \texttt{alexandriac compile -o out f.yaml} & Validar y generar los artefactos. \\
 \texttt{… -vendor vendor/\allowbreak{} bundle.yaml} & Resolver \emph{bindings} vendorizados. \\
 \texttt{… -previous v1.yaml v2.yaml} & Comprobar el versionado contra la versión anterior. \\
+\texttt{… -previous-lock space-lock.json} & Detectar una copia vendorizada que cambia de bytes sin cambiar de versión. \\
 \bottomrule
 \end{tabularx}
 
@@ -93,6 +94,7 @@ post /transfers/request t1-transfer
 \texttt{GET /\allowbreak{}v1/\allowbreak{}namespaces/\allowbreak{}\{ns\}/\allowbreak{}versions} & Cualquiera: el listado firmado \\
 \texttt{GET /\allowbreak{}v1/\allowbreak{}namespaces/\allowbreak{}\{ns\}/\allowbreak{}versions/\allowbreak{}\{v\}} & Cualquiera: el registro firmado \\
 \texttt{GET /\allowbreak{}pub/\allowbreak{}…} & Cualquiera \\
+\texttt{GET /\allowbreak{}.well-known/\allowbreak{}did.json} & Cualquiera, con \cod{did:web} \\
 \bottomrule
 \end{longtable}
 
@@ -132,8 +134,12 @@ La API de administración no tiene autenticación: su \emph{listener} no debe se
 \cod{TERM_RETIRED_WITHOUT_DEPRECATION} & Compilador & Retirar sin haber marcado obsoleto antes. \\
 \cod{TERM_REMOVED} & Compilador & Un término ha desaparecido. \\
 \cod{PROFILE_VERSION_CHANGED} & Compilador & Misma versión, otro contenido. \\
-\cod{GATE_SHACL_ONLY} & Compilador, aviso & Gate obligatorio cubierto solo por \cod{shacl}. \\
-\cod{BINDING_UNRESOLVED} & Compilador & Rango sin versión, o falta la copia vendorizada. \\
+\cod{BINDING_UNRESOLVED} & Compilador & Falta el perfil en el \emph{bundle}, o la copia vendorizada. \\
+\cod{BINDING_VERSION_MISMATCH} & Compilador & Un \emph{binding} interno nombra otra versión. \\
+\cod{PROFILE_UNBOUND} & Compilador & Un perfil del \emph{bundle} sin \emph{binding}. \\
+\cod{TERM_MEANING_CHANGED} & Compilador & Cambia \cod{included_in} o \cod{subclass_of}. \\
+\cod{SHACL_UNSUPPORTED_FEATURE} & Compilador & \emph{Shapes} fuera de SHACL Core. \\
+\cod{NS_SLUG_INVALID} & Hub, 422 & Slug mal formado o reservado (\cod{_vhub}, \cod{packages}, \cod{blobs}). \\
 \cod{DATES_GRACE_ON_COMPATIBLE} & Hub, 422 & Gracia en una versión compatible. \\
 \cod{DATES_GRACE_TOO_SHORT} & Hub, 422 & Gracia por debajo de la mínima. \\
 \cod{DATES_JUSTIFICATION_REQUIRED} & Hub, 422 & Revocación sin justificación. \\
@@ -147,21 +153,22 @@ La API de administración no tiene autenticación: su \emph{listener} no debe se
 \cod{SYNC_UNREACHABLE} & Cliente, evento & El hub no responde. \\
 \cod{CLIENT_DEGRADED_REJECT} & Cliente & Listado caducado y gate en \cod{reject}. \\
 \cod{CLIENT_FAIL_CLOSED} & Cliente & Listado caducado más de \cod{max_staleness}. \\
-\cod{POC_EVAL_UNSUPPORTED_ROLE} & Cliente, aviso & Artefacto \cod{shacl} que no se ejecuta. \\
+\cod{VERDICT_SHACL_WARNING} & Cliente, informativo & Una \emph{shape} de severidad \cod{sh:Warning}, como un término obsoleto. \\
 \bottomrule
 \end{longtable}
 
 \section{Lo que conviene recordar}
 
 \begin{enumerate}[leftmargin=*, itemsep=3pt]
-  \item \textbf{Un \emph{binding} obligatorio necesita un \cod{json-schema} en cada gate.} Con solo \cod{shacl}
-        compila, se publica y no valida nada; el compilador avisa con \cod{GATE_SHACL_ONLY}.
-  \item \textbf{Una regla valida un nodo.} Para la política de una petición de contrato, \texttt{select: /\allowbreak{}offer}; y
-        entonces esa regla no puede validar la envoltura.
+  \item \textbf{Esquema y \emph{shapes} dicen lo mismo, y el cliente ejecuta los dos.} El compilador lo comprueba
+        en cada compilación; las \emph{shapes} añaden los avisos que el esquema no puede dar.
+  \item \textbf{Una regla, dos nodos.} \texttt{select: /\allowbreak{}offer} elige la política para \cod{policy_intake};
+        \cod{dsp_message} siempre ve la envoltura entera.
   \item \textbf{El artefacto \cod{shacl} activa la comprobación de contextos.} Si lo enlazas, todo contexto que
         citen los mensajes tiene que estar en el paquete con su \cod{url}, incluido el de DSP.
-  \item \textbf{Nada se borra y nada publicado cambia.} Obsoleto, luego retirado; y una errata es una versión
-        de parche.
+  \item \textbf{Nada se borra, nada publicado cambia y nada cambia de significado.} Obsoleto en una versión
+        publicada, retirado en la siguiente; una errata es una versión de parche; un significado nuevo, una IRI
+        nueva.
   \item \textbf{Retirar no rompe acuerdos; revocar sí}, con dos días de aviso.
   \item \textbf{Con reloj de fichero, todo espera al reloj}: los tokens, la reemisión del listado y los
         reintentos.

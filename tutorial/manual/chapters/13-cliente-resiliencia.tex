@@ -154,11 +154,22 @@ seguridad, y el cliente lo trata con más dureza: descarta el listado entero y s
 
 \medskip
 Estos casos no se han provocado en este tutorial, porque exigen un hub que mienta. La batería de conformidad
-del repositorio tiene un caso negativo mínimo para cada uno:
+del repositorio tiene un caso negativo mínimo para cada código: 80 en Go para el catálogo del hub y los
+\cod{LIFECYCLE_*}, y 42 casos de datos para el catálogo del lenguaje.
 
 \begin{lstlisting}[style=sh]
-go test ./conformance -run 'TestN_' -v
+go test ./conformance -run 'TestN_|TestLanguageCorpus' -v
 \end{lstlisting}
+\begin{lstlisting}[style=out]
+--- PASS: TestN_EveryReachableCode (0.58s)
+--- PASS: TestN_CatalogIsCovered (0.00s)
+PASS
+ok  	github.com/ging/alexandria/conformance	4.434s
+\end{lstlisting}
+
+El corpus del lenguaje, en \cod{conformance/corpus/language/}, no es código: cada caso es un directorio con el
+YAML, la versión anterior o la copia vendorizada si hacen falta, y un \cod{expected.json} con los códigos
+esperados. Otra implementación del compilador puede pasarlo sin leer una línea de Go.
 
 \section{Mensajes problemáticos}
 
@@ -168,6 +179,7 @@ go test ./conformance -run 'TestN_' -v
 \midrule
 Política fuera del esquema & \cod{VERDICT_VIOLATION} & \si \\
 Contexto JSON-LD que no está en el paquete & \cod{CONTEXT_NOT_IN_PACKAGE} & \si \\
+Término obsoleto en la versión cabeza & \cod{VERDICT_SHACL_WARNING}, informativo & \si \\
 Envoltura DSP incompleta & \cod{VERDICT_VIOLATION} en \cod{dsp_message} & \si \\
 Ninguna versión vigente todavía & \cod{NO_VERSION_IN_FORCE} & \si \\
 Acuerdo de una versión revocada & \cod{AGREEMENT_VERSION_REVOKED} & \si \\

@@ -18,12 +18,12 @@ ok: 1 documents valid
 ../../../bin/alexandriac compile -o /tmp/metering dsl/metering-1.0.0.yaml
 \end{lstlisting}
 \begin{lstlisting}[style=out]
-/tmp/metering/profiles/odrl/metering/1.0.0/spec.html
-/tmp/metering/profiles/odrl/metering/1.0.0/vocab.ttl
 /tmp/metering/profiles/odrl/metering/1.0.0/context.jsonld
 /tmp/metering/profiles/odrl/metering/1.0.0/prof.ttl
 /tmp/metering/profiles/odrl/metering/1.0.0/schema.json
 /tmp/metering/profiles/odrl/metering/1.0.0/shapes.ttl
+/tmp/metering/profiles/odrl/metering/1.0.0/spec.html
+/tmp/metering/profiles/odrl/metering/1.0.0/vocab.ttl
 \end{lstlisting}
 
 \noindent\begin{tabularx}{\linewidth}{@{}L{4.6cm}Y@{}}
@@ -32,7 +32,8 @@ ok: 1 documents valid
 \midrule
 \texttt{-o <dir>} & Directorio de salida de \cod{compile}. Por defecto, \cod{out}. \\
 \texttt{-vendor <dir>} & Copias locales de perfiles externos, para \emph{bindings} vendorizados (capítulo~\ref{ch:spaceprofile}). \\
-\texttt{-previous <fichero>} & Fuente de la versión anterior, para comprobar el versionado (capítulo~\ref{ch:evolucion}). Repetible. \\
+\texttt{-previous <fichero>} & Fuente de la versión anterior, para la fase de evolución (capítulo~\ref{ch:evolucion}). Repetible. \\
+\texttt{-previous-lock <fichero>} & \cod{space-lock.json} de la versión anterior: detecta una copia vendorizada que cambia de bytes sin cambiar de versión. \\
 \cod{-log-level}, \cod{-log-format} & Registro estructurado por la salida de error. \\
 \bottomrule
 \end{tabularx}
@@ -46,21 +47,25 @@ segmento del \cod{id} del perfil: \cod{metering}.
 
 \section{Los seis artefactos de un perfil}
 
-De 114 líneas de YAML salen unos 37~KB repartidos en seis ficheros. Todos dicen lo mismo en idiomas distintos,
+De 114 líneas de YAML salen unos 36~KB repartidos en seis ficheros. Todos dicen lo mismo en idiomas distintos,
 para consumidores distintos.
 
 \noindent\begin{tabularx}{\linewidth}{@{}L{2.9cm}L{2.9cm}Y@{}}
 \toprule
 \textbf{Fichero} & \textbf{Rol} & \textbf{Para quién} \\
 \midrule
-\cod{vocab.ttl} & \cod{vocabulary} & Quien razona sobre el vocabulario: ontología OWL, colecciones SKOS y firmas. \\
-\cod{context.jsonld} & \cod{mapping} & Quien escribe mensajes: un alias corto por término. \\
+\cod{vocab.ttl} & \cod{other} & Quien razona sobre el vocabulario: ontología OWL, colecciones SKOS y firmas. \\
+\cod{context.jsonld} & \cod{context} & Quien escribe mensajes: un alias corto por término. \\
 \cod{schema.json} & \cod{json-schema} & El gate que valida la forma compacta de una política. \\
-\cod{shapes.ttl} & \cod{shacl} & El gate que validaría el grafo expandido (capítulo~\ref{ch:shacl}). \\
-\cod{prof.ttl} & \cod{prof} & Catálogos y buscadores: manifiesto W3C PROF del perfil. \\
-\cod{spec.html} & \cod{specification} & Personas: una tabla legible de términos. \\
+\cod{shapes.ttl} & \cod{shacl} & El gate que valida el grafo expandido (capítulo~\ref{ch:shacl}). \\
+\cod{prof.ttl} & \cod{other} & Catálogos y buscadores: manifiesto W3C PROF del perfil. \\
+\cod{spec.html} & \cod{other} & Personas: una tabla legible de términos. \\
 \bottomrule
 \end{tabularx}
+
+\medskip
+El rol es el que tendrá el fichero en el manifiesto de un paquete del hub. Solo tres roles tienen efecto en la
+validación (\cod{json-schema}, \cod{shacl} y \cod{context}); el resto se publica como \cod{other}.
 
 \subsection{\texttt{vocab.ttl}: la ontología}
 
@@ -105,31 +110,35 @@ De los términos adoptados solo se dice que son miembros. El perfil no afirma na
 {"@context":{"@version":1.1,
   "aggregate":"http://www.w3.org/ns/odrl/2/aggregate",
   "anonymize":"http://www.w3.org/ns/odrl/2/anonymize",
-  "billing":"enr:billing",
   "dateTime":"http://www.w3.org/ns/odrl/2/dateTime",
   "enr":"https://flexgrid.example/ns/metering#",
   "forecastDemand":"enr:forecastDemand",
   "minAggregation":"enr:minAggregation",
+  "processingRegion":"enr:processingRegion",
+  "profileConsumer":"enr:profileConsumer",
   "purpose":"http://www.w3.org/ns/odrl/2/purpose",
-  "regionES":"enr:regionES", … }}
+  "retentionDays":"enr:retentionDays",
+  "settleImbalance":"enr:settleImbalance"}}
 \end{lstlisting}
 
-Hay un alias por término, creado o adoptado. Gracias a él una política escribe \texttt{"action": "forecastDemand"}
-en lugar de la IRI completa.
+Hay un alias por término, creado o adoptado, salvo los operandos derechos. Gracias a él una política escribe
+\texttt{"action": "forecastDemand"} en lugar de la IRI completa. Los operandos derechos no tienen alias porque van
+dentro de \cod{@id}, y ahí JSON-LD no resuelve términos: \texttt{\{"@id": "billing"\}} sería una URL relativa. Se
+escriben con el CURIE (\texttt{\{"@id": "enr:billing"\}}), que el prefijo \cod{enr} del contexto sí expande.
 
 \begin{trampaHabitual}[Dos términos no pueden compartir alias]
 Si creas un término \cod{purpose} cuando ya has adoptado \cod{odrl:purpose}, los dos querrían el alias
 \cod{purpose} y el contexto no sabría distinguirlos. El compilador lo rechaza:
 
 \begin{lstlisting}[style=out]
-error   ALIAS_COLLISION   n2-alias.yaml#1:24 /adopted/left_operands/0 enr:purpose and odrl:purpose share the compact alias "purpose"
+error   structure  ALIAS_COLLISION   n2-alias.yaml#1:24 /adopted/left_operands/0 enr:purpose and odrl:purpose share the compact alias "purpose"
 \end{lstlisting}
 \end{trampaHabitual}
 
 El contexto no redefine \cod{use} ni los doce operadores de ODRL, porque el contexto de DSP ya los define y los
 protege.
 
-\subsection{\texttt{schema.json}: el gate que hoy se ejecuta}
+\subsection{\texttt{schema.json}: la forma compacta}
 
 Es un JSON Schema Draft 2020-12 \textbf{autocontenido}: no tiene ningún \texttt{\$ref} remoto, así que un gate lo
 evalúa sin tocar la red. Valida una política ODRL en la forma compacta que viaja en los mensajes DSP.
@@ -196,14 +205,19 @@ gen:Sig_minAggregation a sh:NodeShape ;
 
 Es el mismo condicional, escrito como «o no es este operando, o cumple estas tres propiedades». Junto a las
 \emph{shapes} de firma, el fichero lleva \cod{gen:ProfileShape}, \cod{gen:ActionShape},
-\cod{gen:LeftOperandShape} y \cod{gen:ConstraintShape}, que repiten las demás comprobaciones del esquema. El
-capítulo~\ref{ch:shacl} ejecuta estas \emph{shapes} con un motor de verdad y compara los resultados con los del
-esquema.
+\cod{gen:LeftOperandShape} y \cod{gen:ConstraintShape}, que repiten las demás comprobaciones del esquema.
+
+\begin{ideaClave}[Dos artefactos, un veredicto]
+Desde la especificación 0.4 el compilador lo comprueba en cada compilación: genera ofertas válidas e inválidas para
+cada firma, las pasa por \cod{schema.json} y por \cod{shapes.ttl} con un motor SHACL de verdad, y falla con
+\cod{PARITY_MISMATCH} si discrepan. El capítulo~\ref{ch:shacl} cuenta cómo se llegó ahí.
+\end{ideaClave}
 
 \subsection{\texttt{prof.ttl} y \texttt{spec.html}}
 
 \cod{prof.ttl} es el manifiesto W3C PROF: dice que el perfil es un perfil de ODRL Core, cuál es su \emph{token}
-y qué recurso cumple cada rol. \cod{spec.html} es una página con la tabla de términos, su tipo, su estado y su
+y qué recurso cumple cada rol. Enlaza cada artefacto con la versión del perfil en la ruta
+(\texttt{<base\_url>/1.0.0/vocab.ttl}), porque su contenido cambia de una versión a otra. \cod{spec.html} es una página con la tabla de términos, su tipo, su estado y su
 definición. No tienen efecto en la validación.
 
 \section{Escribir una política contra el perfil}

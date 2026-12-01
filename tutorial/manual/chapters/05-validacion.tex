@@ -1,44 +1,50 @@
-\chapter{Los cinco niveles de validación}
+\chapter{Las cinco fases de validación}
 \label{ch:validacion}
 
-El compilador valida en cinco niveles, del más superficial al más profundo. Saber en qué nivel falla algo dice
-mucho de qué está mal.
+El compilador valida en cinco fases, de la más superficial a la más profunda. Saber en qué fase falla algo dice
+mucho de qué está mal. Una fase solo se ejecuta si las anteriores no han dado errores: si hay un error de
+estructura, no verás errores de resolución que serían su consecuencia.
 
 \begin{center}
 \begin{tikzpicture}[font=\small, node distance=3mm,
-  lvl/.style={draw=alxNavy, fill=alxLightBlue, rounded corners=2pt, minimum height=10mm, minimum width=25mm, align=center},
+  lvl/.style={draw=alxNavy, fill=alxLightBlue, rounded corners=2pt, minimum height=10mm, minimum width=22mm, align=center},
   arr/.style={-{Stealth[length=2mm]}, alxNavy, thick}]
-  \node[lvl] (n1) {\textbf{N1}\\[-2pt]\scriptsize sintaxis};
-  \node[lvl, right=of n1] (n2) {\textbf{N2}\\[-2pt]\scriptsize invariantes};
-  \node[lvl, right=of n2] (n3) {\textbf{N3}\\[-2pt]\scriptsize referencias};
-  \node[lvl, right=of n3] (n4) {\textbf{N4}\\[-2pt]\scriptsize versionado};
-  \node[lvl, right=of n4, fill=alxLightTeal, draw=alxTeal] (em) {emisión};
-  \node[lvl, right=of em] (n5) {\textbf{N5}\\[-2pt]\scriptsize salidas};
+  \node[lvl] (n1) {\textbf{syntax}\\[-2pt]\scriptsize sintaxis};
+  \node[lvl, right=of n1] (n2) {\textbf{structure}\\[-2pt]\scriptsize coherencia};
+  \node[lvl, right=of n2] (n3) {\textbf{resolution}\\[-2pt]\scriptsize referencias};
+  \node[lvl, right=of n3] (n4) {\textbf{evolution}\\[-2pt]\scriptsize versionado};
+  \node[lvl, right=of n4, fill=alxLightTeal, draw=alxTeal, minimum width=14mm] (em) {emisión};
+  \node[lvl, right=of em] (n5) {\textbf{artifacts}\\[-2pt]\scriptsize salidas};
   \draw[arr] (n1) -- (n2); \draw[arr] (n2) -- (n3); \draw[arr] (n3) -- (n4); \draw[arr] (n4) -- (em); \draw[arr] (em) -- (n5);
 \end{tikzpicture}
 \end{center}
 
-\noindent\begin{tabularx}{\linewidth}{@{}C{1cm}L{3.2cm}Y@{}}
+\noindent\begin{tabularx}{\linewidth}{@{}L{2.1cm}L{3.2cm}Y@{}}
 \toprule
-\textbf{Nivel} & \textbf{Pregunta} & \textbf{Qué comprueba} \\
+\textbf{Fase} & \textbf{Pregunta} & \textbf{Qué comprueba} \\
 \midrule
-N1 & ¿Es un documento del lenguaje? & YAML restringido al modelo JSON y el esquema normativo (\cod{internal/dsl/schema.json}). \\
-N2 & ¿Es coherente consigo mismo? & Identificadores únicos, prefijos declarados, tabla operador–tipo, un \emph{binding} por slot, invariantes de ciclo de vida. \\
-N3 & ¿Existe lo que cita? & Términos adoptados, resolución de rangos, copias vendorizadas, artefactos de cada gate. \\
-N4 & ¿Puede suceder a la versión anterior? & Diferencias contra la versión previa y el salto de versión mínimo. \\
-N5 & ¿Sirve lo generado? & El JSON es válido, el esquema compila, el contexto expande cada alias a su IRI y el Turtle está bien formado. \\
+\cod{syntax} & ¿Es un documento del lenguaje? & YAML restringido al modelo JSON y el esquema normativo (\cod{internal/dsl/schema.json}), que también rechaza los campos retirados y la versión mayor 0. \\
+\cod{structure} & ¿Es coherente consigo mismo? & Identificadores únicos, prefijos declarados, \cod{term_prefix}, tabla operador–tipo, un \emph{binding} por slot, gates de los obligatorios, invariantes de ciclo de vida. \\
+\cod{resolution} & ¿Existe lo que cita? & Términos adoptados, \emph{bindings} (internos contra el \emph{bundle}, vendorizados contra su copia), artefactos de cada gate, perfiles sin enlazar, miembros de un \cod{scheme}. \\
+\cod{evolution} & ¿Puede suceder a la versión anterior? & Diferencias contra la versión previa y el salto de versión mínimo. \\
+\cod{artifacts} & ¿Sirve lo generado? & JSON válido, esquemas que compilan, contexto que expande cada alias, Turtle que se analiza, SHACL Core, y paridad entre esquema y \emph{shapes}. \\
 \bottomrule
 \end{tabularx}
 
 \medskip
-Si hay errores hasta N4, no se emite nada. Si N5 falla, los artefactos se descartan.
+Si hay errores hasta \cod{evolution}, no se emite nada. Si \cod{artifacts} falla, los artefactos se descartan.
+
+\begin{bajoElCapo}[De N1–N5 a nombres]
+Hasta la especificación 0.3.0 las fases se llamaban N1 a N5. En 0.4 tienen nombre, y el campo \cod{phase} de
+cada hallazgo lo lleva: un hallazgo dice de qué tipo de problema se trata sin consultar una tabla.
+\end{bajoElCapo}
 
 \section{Cómo leer un hallazgo}
 
 Cada línea tiene el mismo formato:
 
 \begin{lstlisting}[style=out]
-error   SIG_OPERATOR_TYPE    n2-operator-type.yaml#1:73 /terms/4/signature/operators/1 isA requires value_kind iri
+error   structure  SIG_OPERATOR_TYPE    n2-operator-type.yaml#1:74 /terms/4/signature/operators/1 isA requires value_kind iri
 \end{lstlisting}
 
 \noindent\begin{tabularx}{\linewidth}{@{}L{6.4cm}Y@{}}
@@ -46,47 +52,50 @@ error   SIG_OPERATOR_TYPE    n2-operator-type.yaml#1:73 /terms/4/signature/opera
 \textbf{Parte} & \textbf{Significado} \\
 \midrule
 \cod{error} & Severidad: \cod{error} bloquea, \cod{warning} no. \\
+\cod{structure} & Fase que lo detectó (el campo \cod{phase}). \\
 \cod{SIG_OPERATOR_TYPE} & Código estable, pensado para buscarlo. \\
-\texttt{n2-operator-type.yaml\#1:73} & Fichero, número de documento dentro del flujo y línea. \\
+\texttt{n2-operator-type.yaml\#1:74} & Fichero, número de documento dentro del flujo y línea. \\
 \cod{/terms/4/signature/operators/1} & Puntero JSON al nodo culpable. \\
 El resto & Mensaje para personas. \\
 \bottomrule
 \end{tabularx}
 
 \medskip
-Estos códigos son del lenguaje. No pertenecen al catálogo cerrado de 77 códigos del hub y del cliente, aunque
-cuando el hub compila un borrador los devuelve tal cual en la respuesta.
+Estos códigos forman el \textbf{catálogo cerrado del lenguaje} (\cod{spec/catalogs/language-codes.tsv}, 43
+códigos), distinto del catálogo del hub y del cliente. Cada código tiene un caso negativo mínimo en
+\cod{conformance/corpus/language/}: el YAML más pequeño que lo provoca y no provoca ningún otro error. Cuando el
+hub compila un borrador, devuelve estos códigos tal cual en la respuesta.
 
-\section{N1: sintaxis}
+\section{\texttt{syntax}}
 
 \subsection{Un ancla}
 
 \begin{lstlisting}[style=out]
-error   YAML     n1-anchor.yaml#1:1  line 93: anchors are not allowed (§6)
+error   syntax     YAML     n1-anchor.yaml#1:1  line 103: anchors are not allowed
 \end{lstlisting}
 
 \subsection{Un campo que no existe}
 
 \begin{lstlisting}[style=out]
-error   SCHEMA   n1-unknown-field.yaml#1:1  'oneOf' failed, none matched
-error   SCHEMA   n1-unknown-field.yaml#1:1  validation failed
-error   SCHEMA   n1-unknown-field.yaml#1:1  missing properties 'space', 'bindings'
-error   SCHEMA   n1-unknown-field.yaml#1:1  additional properties 'namespaces', 'profile', 'rules', 'terms', 'adopted' not allowed
-error   SCHEMA   n1-unknown-field.yaml#1:2 /kind value must be 'SpaceProfile'
-error   SCHEMA   n1-unknown-field.yaml#1:113 /rules validation failed
-alexandriac: 6 errors
+error   syntax     SCHEMA   n1-unknown-field.yaml#1:113 /rules additional properties 'action' not allowed
+alexandriac: 1 errors
 \end{lstlisting}
 
-\begin{trampaHabitual}[Seis errores para una errata]
-El esquema de un documento es «o es un \cod{OdrlProfile}, o es un \cod{SpaceProfile}». Cuando una rama falla, el
-validador informa de por qué no encaja en \emph{ninguna}, y las cinco primeras líneas explican por qué tu perfil
-no es un \cod{SpaceProfile}, lo cual es cierto e inútil.
+\begin{bajoElCapo}[Un hallazgo por errata]
+El esquema del lenguaje dice «o es un \cod{OdrlProfile}, o es un \cod{SpaceProfile}». El compilador no valida
+contra esa disyunción: lee primero \cod{kind} y valida el documento solo contra el esquema de su clase. Por eso
+una errata da un único hallazgo con el puntero y la línea del campo (\cod{/rules}, línea 113), y no una lista de
+razones por las que tu perfil tampoco es un \cod{SpaceProfile}. Si \cod{kind} no es ninguna de las dos clases,
+el único hallazgo es ese.
+\end{bajoElCapo}
 
-La línea que importa es \textbf{la última}, la que tiene puntero y número de línea profundos: \cod{/rules} en la
-línea 113. Ahí está el campo mal escrito.
-\end{trampaHabitual}
+Una versión mayor 0, que desde la 0.4 no es válida, se explica con la regla y no con la expresión regular:
 
-\section{N2: invariantes}
+\begin{lstlisting}[style=out]
+error   syntax     SCHEMA   n1-version-zero.yaml#1:6 /profile/version '0.9.0' is not a SemVer version with major version 1 or more (0.x is not allowed)
+\end{lstlisting}
+
+\section{\texttt{structure}}
 
 \begin{longtable}{@{}L{6.3cm}L{9.3cm}@{}}
 \toprule
@@ -96,17 +105,17 @@ línea 113. Ahí está el campo mal escrito.
 \cod{TERM_DUP_ID} & Dos términos con el mismo \cod{id}. \newline {\scriptsize\ttfamily term id gridBalancing is repeated} \\
 \cod{ALIAS_COLLISION} & Un término creado y uno adoptado comparten nombre local. \newline {\scriptsize\ttfamily enr:purpose and odrl:purpose share the compact alias "purpose"} \\
 \cod{PREFIX_UNDECLARED} & Un CURIE usa un prefijo que no está en \cod{namespaces}. \newline {\scriptsize\ttfamily prefix of geo:ES is not declared} \\
+\cod{TERM_PREFIX_REQUIRED} & Varios prefijos sin \cod{term_prefix}, o un \cod{term_prefix} no declarado. \newline {\scriptsize\ttfamily namespaces declares 2 prefixes (enr, geo); profile.term\_prefix must say which one names the terms} \\
 \cod{SIG_OPERATOR_TYPE} & Un operador no casa con el tipo. \newline {\scriptsize\ttfamily gteq requires an ordered datatype, not ""} \newline {\scriptsize\ttfamily isA requires value\_kind iri} \\
 \cod{SIG_OPERATOR_UNKNOWN} & El operador no es de ODRL ni un \cod{operator} del perfil. \\
 \cod{SIG_VALUE_KIND} & \cod{datatype} que no es \cod{xsd:}, o \cod{datatype} junto a \texttt{value\_kind: iri}. Como aviso: un valor IRI que no es operando derecho del perfil. \\
-\cod{ENFORCEMENT_WITHOUT_SIGNATURE} & Bloque \cod{enforcement} sin firma. \newline {\scriptsize\ttfamily enforcement of enr:retentionDays requires a signature (§10)} \\
 \cod{PROFILE_ID_IS_NAMESPACE} & El \cod{id} del perfil coincide con un espacio de nombres. \\
-\cod{SLOT_DUP}, \cod{VIA_CYCLE} & Del espacio, vistos en el capítulo anterior. \\
-\cod{LIFECYCLE_*} & Parámetros de ciclo de vida incoherentes. \\
+\cod{SLOT_DUP}, \cod{MANDATORY_UNVERIFIABLE}, \cod{VIA_CYCLE} & Del espacio, vistos en el capítulo anterior. \\
+\cod{LIFECYCLE_*} & Parámetros de ciclo de vida incoherentes (capítulo~\ref{ch:release}). \\
 \bottomrule
 \end{longtable}
 
-Los avisos de N2 no bloquean, pero conviene no ignorarlos:
+Los avisos no bloquean, pero conviene no ignorarlos:
 
 \noindent\begin{tabularx}{\linewidth}{@{}L{6.3cm}Y@{}}
 \toprule
@@ -115,18 +124,19 @@ Los avisos de N2 no bloquean, pero conviene no ignorarlos:
 \cod{ACTION_INCLUDED_IN_MISSING} & Una acción sin \cod{included_in}: un motor no sabrá de qué acción es un caso. \\
 \cod{TERM_NO_REPLACEMENT} & Un término obsoleto o retirado sin \cod{replaced_by}: quien lo usa no sabe a qué migrar. \\
 \cod{SIG_OPERATOR_TYPE} & Un operador de orden sobre \cod{xsd:duration}, que solo está parcialmente ordenado. \\
-\cod{SIG_SCHEME_UNSUPPORTED} & Se usa \cod{scheme}, que hoy no es practicable. \\
-\cod{EXTRA_TURTLE_UNCHECKED} & \cod{extra_turtle} se inyecta tal cual: el compilador no puede analizarlo. \\
-\cod{GATE_SHACL_ONLY} & Un gate de un \emph{binding} obligatorio solo tiene \cod{shacl}, que nadie ejecuta: lo aceptará todo. \\
-\cod{CONFORMANCE_REQUIRED_IGNORED} & \cod{lifecycle.conformance_required} se acepta y se ignora. \\
 \bottomrule
 \end{tabularx}
 
-\section{N3: referencias}
+\medskip
+La 0.3.0 tenía cinco avisos más (\cod{SIG_SCHEME_UNSUPPORTED}, \cod{EXTRA_TURTLE_UNCHECKED},
+\cod{GATE_SHACL_ONLY}, \cod{CONFORMANCE_REQUIRED_IGNORED} y \cod{ENFORCEMENT_WITHOUT_SIGNATURE}). Todos avisaban
+de algo que el lenguaje aceptaba sin poder cumplirlo; en 0.4 ese algo ya no existe o ya funciona.
+
+\section{\texttt{resolution}}
 
 \begin{lstlisting}[style=out]
-error   ADOPTED_UNKNOWN         n3-adopted-unknown.yaml#1:22 /adopted/actions/1 odrl:pseudonymize is not in the ODRL 2.2 vocabulary
-error   ADOPTED_KIND_MISMATCH   n3-adopted-kind.yaml#1:22 /adopted/actions/1 odrl:spatial is a left_operand in ODRL, not a action
+error   resolution ADOPTED_UNKNOWN         n3-adopted-unknown.yaml#1:22 /adopted/actions/1 odrl:pseudonymize is not in the ODRL 2.2 vocabulary
+error   resolution ADOPTED_KIND_MISMATCH   n3-adopted-kind.yaml#1:22 /adopted/actions/1 odrl:spatial is a left_operand in ODRL, not a action
 \end{lstlisting}
 
 El primero es el error típico de quien supone que ODRL tiene un término y no lo tiene: ODRL define
@@ -135,17 +145,18 @@ El primero es el error típico de quien supone que ODRL tiene un término y no l
 El segundo detecta la categoría equivocada: \cod{odrl:spatial} existe, pero es un operando izquierdo, no una
 acción.
 
-De N3 son también \cod{BINDING_UNRESOLVED}, \cod{BINDING_BASE_MISMATCH} y \cod{ARTIFACT_MISSING}, del capítulo
-anterior. Este último tiene una salida reveladora:
+De esta fase son también \cod{BINDING_UNRESOLVED}, \cod{BINDING_VERSION_MISMATCH}, \cod{BINDING_BASE_MISMATCH},
+\cod{PROFILE_UNBOUND}, \cod{SCHEME_EMPTY} y \cod{ARTIFACT_MISSING}. Este último aparece si se pide a la copia de DSP
+un rol que no trae:
 
 \begin{lstlisting}[style=out]
-error   ARTIFACT_MISSING   s-artifact.yaml#2:146 /bindings/0/conformance/1 https://flexgrid.example/odrl/profile/metering 1.0.0 produces no cedar-mapping artefact
+error   resolution ARTIFACT_MISSING   s-artifact.yaml#2:153 /bindings/1/conformance/0 https://w3id.org/dspace/2025/1 2025-1 produces no shacl artefact
 \end{lstlisting}
 
-\section{N5: salidas}
+\section{\texttt{artifacts}}
 
-N5 revisa lo que el propio compilador acaba de generar. Puede parecer redundante, pero es la red de seguridad
-contra los fallos de los emisores y contra \cod{extra_turtle}, que es texto del autor.
+Esta fase revisa lo que el propio compilador acaba de generar y las copias vendorizadas que va a publicar. Es la
+red de seguridad contra los fallos de los emisores y contra copias externas que no sirven.
 
 \noindent\begin{tabularx}{\linewidth}{@{}L{3.6cm}Y@{}}
 \toprule
@@ -154,23 +165,34 @@ contra los fallos de los emisores y contra \cod{extra_turtle}, que es texto del 
 \cod{schema.json} & Se compila como JSON Schema. \\
 Otros JSON & Son JSON válido. \\
 \cod{context.jsonld} & Se procesa sin red y cada alias se expande a la IRI de su término. \\
-Turtle & Corchetes y paréntesis equilibrados, cadenas e IRI cerradas, punto final. \\
+Turtle & Se analiza con un analizador RDF de verdad. \\
+\emph{Shapes} & Usan solo SHACL Core y el motor las compila (\cod{SHACL_UNSUPPORTED_FEATURE}, \cod{OUTPUT_INVALID}). \\
+Esquema y \emph{shapes} & Dan el mismo veredicto sobre un corpus de ofertas generado para cada firma (\cod{PARITY_MISMATCH}). \\
 \bottomrule
 \end{tabularx}
 
-\begin{hallazgo}{La comprobación de Turtle es solo estructural}
-N5 no analiza el Turtle: cuenta corchetes. Tampoco ejecuta las \emph{shapes}. Un \cod{shapes.ttl} que fuera
-SHACL sin sentido, pero con los paréntesis en su sitio, pasaría. Es el hallazgo H2 del capítulo~\ref{ch:shacl}.
-\end{hallazgo}
+\medskip
+Unas \emph{shapes} vendorizadas que usan SHACL-SPARQL no pasan:
 
-\section{N4 tiene capítulo propio}
+\begin{lstlisting}[style=out]
+error   artifacts  SHACL_UNSUPPORTED_FEATURE   a-sparql.yaml#2:116  profiles/dcat/vendored/1.0.0/shapes.ttl uses sh:select, sh:sparql; shapes must be SHACL Core
+\end{lstlisting}
+
+\begin{bajoElCapo}[Por qué solo SHACL Core]
+El cliente tiene que ejecutar las \emph{shapes} sin red y con el mismo resultado en cualquier implementación. SHACL
+Core es un conjunto cerrado de restricciones; SHACL-SPARQL obliga a llevar un motor SPARQL al borde, y SHACL-JS, a
+ejecutar código de terceros. El compilador nunca los emite, y no deja que una copia vendorizada los cuele.
+\end{bajoElCapo}
+
+\section{\texttt{evolution} tiene capítulo propio}
 
 El versionado compara dos versiones y por eso necesita la anterior. Es el tema del capítulo siguiente.
 
 \begin{retos}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
-  \item Provoca los seis códigos de error de la tabla de N2 modificando una copia de
-        \cod{metering-1.0.0.yaml}. Todos se consiguen cambiando una sola línea.
+  \item Provoca los códigos de error de la tabla de \cod{structure} modificando una copia de
+        \cod{metering-1.0.0.yaml}. Casi todos se consiguen cambiando una sola línea. Compara tus casos con los de
+        \cod{conformance/corpus/language/}.
   \item Escribe \texttt{version: v1} en el perfil y localiza, entre las seis líneas de error, la única que sirve.
 \end{enumerate}
 \end{retos}

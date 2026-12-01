@@ -85,8 +85,8 @@ vhub_config:
 \cod{common_config.db} & Base de datos SQLite y directorio de blobs direccionados por contenido. \\
 \cod{connection.tls} & Certificado y clave. Si no existen, se genera un certificado de laboratorio. \\
 \cod{auth_config} & El hub es un servidor de recursos OAuth 2.0: emisor aceptado, audiencia y la reclamación que marca al administrador. \\
-\cod{did_config.signing_key} & Clave Ed25519 con la que se firma. Si no existe, se genera. El DID del hub es por defecto el \cod{did:key} de esa clave. \\
-\cod{vhub_config.compiler} & \cod{poc}, por defecto: borradores JSON. \cod{dsl}: borradores YAML del lenguaje de perfiles. \\
+\cod{did_config.signing_key} & Clave Ed25519 con la que se firma. Si no existe, se genera. En el laboratorio el DID del hub es el \cod{did:key} de esa clave. \\
+\cod{vhub_config.compiler} & \cod{dsl}, por defecto: borradores YAML del lenguaje de perfiles, el único formato normativo. \cod{poc}: borradores JSON del modo laboratorio. \\
 \cod{vhub_config.vendor_dir} & Copias locales para los \emph{bindings} vendorizados. \\
 \cod{vhub_config.rdf_context} & \cod{self-hosted}: el hub sirve su propio contexto JSON-LD en \cod{/pub/_vhub/v1/context.jsonld}. \\
 \bottomrule
@@ -115,7 +115,7 @@ En el primer arranque, el hub crea lo que le falta y lo dice:
 
 \begin{lstlisting}[style=out]
 time=2026-09-01T09:00:00.000Z level=INFO msg="generated lab TLS certificate" … cert_path=var/tls/hub.crt note="PoC: not for production"
-time=2026-09-01T09:00:00.000Z level=INFO msg="signing key verified in hub DID document" … hub_did=did:key:z6Mkkfgq…
+time=2026-09-01T09:00:00.000Z level=INFO msg="signing key verified in hub DID document" … hub_did=did:key:z6Mkfmi7…
 time=2026-09-01T09:00:00.000Z level=INFO msg="server listening" … listen=127.0.0.1:18443 base=https://127.0.0.1:18443 tls_enabled=true
 \end{lstlisting}
 
@@ -127,10 +127,24 @@ haya publicado. Y el \cod{hub_did} hay que apuntarlo, porque el cliente solo ace
 hubdid
 \end{lstlisting}
 \begin{lstlisting}[style=out]
-did:key:z6MkkfgqPKJK19zucGBNfLJQHUFwEA3mc9skvYsPDbkoNP8e
+did:key:z6Mkfmi7sF52CFCzNiYuwuwdzCVaRvWnydeRQhbNQDHsJK2p
 \end{lstlisting}
 
 El tuyo será distinto: la clave se genera en cada laboratorio nuevo.
+
+\begin{trampaHabitual}[\texttt{did:key} es solo para el laboratorio]
+Un \cod{did:key} \emph{es} la clave pública: rotar la clave cambia el DID, y todos los clientes tendrían que
+cambiar su \cod{hub_did}. La especificación 0.4 lo deja para el laboratorio. En producción el hub usa
+\cod{did:web} y sirve él mismo su documento en \cod{/.well-known/did.json}, con la clave activa y las claves
+rotadas que figuran en \cod{signing.retained_keys}. Una clave rotada sigue publicada mientras alguna versión que
+firmó aparezca en un listado o esté retenida, para que un cliente que se dé de alta más tarde pueda verificar los
+manifiestos antiguos. Con \cod{did:key}, esa ruta responde \cod{404}:
+
+\begin{lstlisting}[style=out]
+HTTP/2 404
+content-type: text/plain; charset=utf-8
+\end{lstlisting}
+\end{trampaHabitual}
 
 \section{Quién puede hacer qué}
 
@@ -148,15 +162,15 @@ token solo dice quién es; el hub decidirá qué puede hacer.
 
 El hub valida cada token en cinco pasos, y el primero que falla responde \cod{401}:
 
-\noindent\begin{tabularx}{\linewidth}{@{}C{1.1cm}Y@{}}
+\noindent\begin{tabularx}{\linewidth}{@{}L{3.1cm}Y@{}}
 \toprule
 \textbf{Paso} & \textbf{Comprobación} \\
 \midrule
-A1 & Es un JWT de tipo \cod{at+jwt} firmado con un algoritmo asimétrico permitido. \\
-A2 & Su emisor es uno de los configurados. \\
-A3 & La firma verifica contra las claves públicas del emisor, que se descubren por OIDC. \\
-A4 & La audiencia incluye la del hub. \\
-A5 & Está dentro de su periodo de validez, con la tolerancia de reloj. \\
+\cod{token.form} & Es un JWT de tipo \cod{at+jwt} firmado con un algoritmo asimétrico permitido. \\
+\cod{token.issuer} & Su emisor es uno de los configurados. \\
+\cod{token.signature} & La firma verifica contra las claves públicas del emisor, que se descubren por OIDC. \\
+\cod{token.audience} & La audiencia incluye la del hub. \\
+\cod{token.time} & Está dentro de su periodo de validez, con la tolerancia de reloj. \\
 \bottomrule
 \end{tabularx}
 
@@ -205,7 +219,14 @@ curl -sk -X POST $HUB/v1/namespaces -H "Authorization: Bearer $(cat admin.token)
  "title":"Flexgrid Energy Data Space","type":"Namespace"}
 \end{lstlisting}
 
-El \cod{slug} es único e inmutable y forma parte de todas las URL. \cod{_vhub} está reservado.
+El \cod{slug} es único e inmutable y forma parte de todas las URL. \cod{_vhub}, \cod{packages} y \cod{blobs}
+están reservados, porque chocan con rutas fijas de \cod{/pub}:
+
+\begin{lstlisting}[style=out]
+{"@context":"https://127.0.0.1:18443/pub/_vhub/v1/context.jsonld",
+ "type":"https://w3id.org/alexandria-vhub/problems#NS_SLUG_INVALID","title":"NS_SLUG_INVALID",
+ "status":422,"detail":"slug packages is reserved by a fixed /pub route","code":"NS_SLUG_INVALID","severity":"error"}
+\end{lstlisting}
 
 \begin{lstlisting}[style=sh]
 curl -sk -X POST $HUB/v1/namespaces/flexgrid/stewards -H "Authorization: Bearer $(cat admin.token)" \
@@ -213,7 +234,7 @@ curl -sk -X POST $HUB/v1/namespaces/flexgrid/stewards -H "Authorization: Bearer 
 \end{lstlisting}
 \begin{lstlisting}[style=out]
 {"@context":"…","assigned_at":"2026-09-01T09:00:00Z","assigned_by":"http://127.0.0.1:19400#ana",
- "id":"https://127.0.0.1:18443/v1/namespaces/flexgrid/stewards/ed6edbdc291414db",
+ "id":"https://127.0.0.1:18443/v1/namespaces/flexgrid/stewards/a0ede133d2004f99",
  "iss":"http://127.0.0.1:19400","label":"Lucía (DSO)","sub":"lucia","type":"Steward"}
 \end{lstlisting}
 

@@ -132,30 +132,23 @@ Con la regla de la semilla:
 ex m1-forecast | short
 \end{lstlisting}
 \begin{lstlisting}[style=out]
-rule=contract-request state=Active action=reject code=VERDICT_VIOLATION
+rule=contract-request state=Active action=forward code=None
   gate=dsp_message    class=ok        codes=[] matched=1.0.0
-  gate=policy_intake  class=violation codes=['VERDICT_VIOLATION'] matched=None
-     - Violation json-schema  missing property 'profile'
-     - Info loader  POC_EVAL_UNSUPPORTED_ROLE: shacl artefact profiles/odrl/metering/1.0.0/shapes.ttl is not evaluated
-  verdict: violation;gate=policy_intake;code="VERDICT_VIOLATION";rule="contract-request"
+  gate=policy_intake  class=ok        codes=[] matched=1.0.0
+  verdict: None
 \end{lstlisting}
 
-Se rechaza un mensaje que es correcto. El hallazgo dice por qué: falta la propiedad \cod{profile}. Pero el
-mensaje la tiene; está dentro de \cod{offer}.
+Los dos gates pasan, y cada uno mira un nodo distinto del mismo mensaje.
 
-\begin{trampaHabitual}[Una regla, un nodo]
-\cod{schema.json} valida \textbf{una política}. La regla de la semilla no tiene \cod{verify.select}, así que el
-gate \cod{policy_intake} recibe el mensaje entero, y un \cod{ContractRequestMessage} no es una política: la
-política está en \cod{/offer}.
+\begin{ideaClave}[Una regla, dos nodos]
+\cod{schema.json} valida \textbf{una política}, y en un \cod{ContractRequestMessage} la política está en
+\cod{/offer}. Por eso la semilla trae \texttt{"select": "/\allowbreak{}offer"}. El gate \cod{dsp_message}, en cambio,
+siempre recibe el mensaje entero, porque su esquema es el de la envoltura DSP. Así una sola regla valida la
+envoltura con el esquema de DSP y la política con el perfil.
+\end{ideaClave}
 
-La solución es \texttt{"select": "/\allowbreak{}offer"}. Pero \cod{select} es \textbf{uno por regla} y vale para todos sus
-gates, y solo se elige una regla por mensaje. Con \texttt{select: "/\allowbreak{}offer"}, el gate \cod{dsp_message} recibiría
-también la oferta en lugar de la envoltura. Hoy no se pueden validar en un mismo mensaje la envoltura con un
-esquema y la política con otro: hay que elegir.
-\end{trampaHabitual}
-
-Para una petición de contrato, lo que importa es la política. La regla adaptada está en
-\cod{examples/rules/contract-request.json}:
+Para que las tablas de los capítulos siguientes se lean mejor, el laboratorio deja solo el gate de la política.
+La regla adaptada está en \cod{examples/rules/contract-request.json}:
 
 \begin{lstlisting}[style=json]
   "verify": { "select": "/offer", "gates": ["policy_intake"] },
@@ -181,15 +174,15 @@ Etag: "2"
 Sin la cabecera, \cod{428}. Con una revisión desfasada sería \cod{412}. El conjunto entero se revalida en cada
 cambio, y un cambio rechazado deja intacto el conjunto anterior.
 
-\noindent\begin{tabularx}{\linewidth}{@{}C{1.8cm}Y L{5.7cm}@{}}
+\noindent\begin{tabularx}{\linewidth}{@{}L{3.4cm}Y L{5.3cm}@{}}
 \toprule
 \textbf{Invariante} & \textbf{Comprobación} & \textbf{Código} \\
 \midrule
-RULE-1 & El conjunto valida contra su esquema. & \cod{RULES_SCHEMA} \\
-RULE-2 & Los identificadores son únicos. & \cod{RULES_DUPLICATE_ID} \\
-RULE-3 & Las prioridades son únicas por \emph{listener}. & \cod{RULES_DUPLICATE_PRIORITY} \\
-RULE-4 & \cod{agreement_admission} solo en peticiones de transferencia; \cod{validate_response} solo en catálogo. & \cod{RULES_GATE_MESSAGE_MISMATCH} \\
-RULE-5 & Las reglas de \cod{mgmt-ingress} necesitan \cod{upstreams.management}. & \cod{RULES_UPSTREAM_MISSING} \\
+\cod{rule.schema} & El conjunto valida contra su esquema. & \cod{RULES_SCHEMA} \\
+\cod{rule.unique-id} & Los identificadores son únicos. & \cod{RULES_DUPLICATE_ID} \\
+\cod{rule.unique-priority} & Las prioridades son únicas por \emph{listener}. & \cod{RULES_DUPLICATE_PRIORITY} \\
+\cod{rule.gate-message} & \cod{agreement_admission} solo en peticiones de transferencia; \cod{validate_response} solo en catálogo. & \cod{RULES_GATE_MESSAGE_MISMATCH} \\
+\cod{rule.upstream} & Las reglas de \cod{mgmt-ingress} necesitan \cod{upstreams.management}. & \cod{RULES_UPSTREAM_MISSING} \\
 \bottomrule
 \end{tabularx}
 
@@ -235,12 +228,15 @@ rule=contract-request state=Active action=forward code=None
 --- m3-research
 rule=contract-request state=Active action=reject code=VERDICT_VIOLATION
   gate=policy_intake  class=violation codes=['VERDICT_VIOLATION'] matched=None
-     - Violation json-schema /permission/0/constraint/0 validation failed
+     - Violation json-schema /permission/0/constraint/0/rightOperand/@id value must be one of 'enr:gridBalancing', 'https://flexgrid.example/ns/metering#gridBalancing', 'enr:billing', 'https://flexgrid.example/ns/metering#billing', 'enr:demandForecast', 'https://flexgrid.example/ns/metering#demandForecast'
+     - Violation shacl  Constraint odrl:purpose: signature not respected.
 --- m4-invalid
 rule=contract-request state=Active action=reject code=VERDICT_VIOLATION
   gate=policy_intake  class=violation codes=['VERDICT_VIOLATION'] matched=None
-     - Violation json-schema /permission/0/action validation failed
-     - Violation json-schema /permission/1/constraint/0 validation failed
+     - Violation json-schema /permission/0/action value must be one of 'aggregate', 'odrl:aggregate', 'http://www.w3.org/ns/odrl/2/aggregate', 'anonymize', 'odrl:anonymize', 'http://www.w3.org/ns/odrl/2/anonymize', … (21 allowed values)
+     - Violation json-schema /permission/1/constraint/0/operator value must be one of 'gteq', 'odrl:gteq', 'http://www.w3.org/ns/odrl/2/gteq', 'gt', 'odrl:gt', 'http://www.w3.org/ns/odrl/2/gt'
+     - Violation shacl  Constraint enr:minAggregation: signature not respected.
+     - Violation shacl http://www.w3.org/ns/odrl/2/action Action not allowed by profile metering.
 --- m5-foreign-context
 rule=contract-request state=Active action=reject code=CONTEXT_NOT_IN_PACKAGE
   gate=policy_intake  class=violation codes=['CONTEXT_NOT_IN_PACKAGE'] matched=None
@@ -250,7 +246,9 @@ rule=contract-request state=Active action=forward code=None
   gate=policy_intake  class=ok        codes=[] matched=1.0.0
 \end{lstlisting}
 
-En todas las respuestas aparece además la línea informativa \cod{POC_EVAL_UNSUPPORTED_ROLE}, omitida aquí.
+Cada fallo aparece dos veces: una por \cod{schema.json} sobre la forma compacta y otra por \cod{shapes.ttl} sobre
+el grafo expandido. Los dos artefactos coinciden siempre en el veredicto, porque el compilador lo comprueba, pero
+cada uno describe el fallo a su manera: los mensajes de SHACL nombran la restricción que no se cumple.
 
 \noindent\begin{tabularx}{\linewidth}{@{}L{3.9cm}Y C{1.9cm}@{}}
 \toprule
@@ -259,7 +257,7 @@ En todas las respuestas aparece además la línea informativa \cod{POC_EVAL_UNSU
 \cod{m1-forecast} & Previsión de demanda con cinco restricciones válidas. & \ok \\
 \cod{m2-profiling} & Perfilado de consumidores. En la 1.0.0 es una acción activa. & \ok \\
 \cod{m3-research} & Finalidad \cod{enr:research}, que la 1.0.0 no conoce. & \viol \\
-\cod{m4-invalid} & Acción \cod{odrl:sell} y \texttt{minAggregation lt 5}. Dos fallos, dos hallazgos. & \viol \\
+\cod{m4-invalid} & Acción \cod{odrl:sell} y \texttt{minAggregation lt 5}. Dos fallos, cuatro hallazgos. & \viol \\
 \cod{m5-foreign-context} & Un tercer contexto, \cod{https://schema.org/}. & \viol \\
 \cod{m6-no-callback} & Sin \cod{callbackAddress}, obligatorio en DSP. & \ok \\
 \bottomrule
@@ -272,11 +270,11 @@ Tres comentarios.
 
 \textbf{m5} no se rechaza por su política, que es válida, sino por citar un contexto que el paquete no contiene.
 El cliente nunca descarga un contexto para validar: si lo hiciera, quien controlara esa URL podría cambiar el
-significado de un mensaje después de firmado el vocabulario. Esta comprobación la dispara el artefacto
-\cod{shacl} del \emph{binding}: con solo \cod{json-schema}, los contextos no se miran.
+significado de un mensaje después de firmado el vocabulario. Esta comprobación la hace el artefacto \cod{shacl}
+del \emph{binding}, que necesita expandir el mensaje: con solo \cod{json-schema}, los contextos no se miran.
 
-\textbf{m6} pasa aunque le falta un campo obligatorio de DSP. Es el precio de la trampa anterior: esta regla ya
-no evalúa \cod{dsp_message}.
+\textbf{m6} pasa aunque le falta un campo obligatorio de DSP: la regla del laboratorio ya no evalúa
+\cod{dsp_message}, que es el gate que lo exige.
 
 \section{Tráfico de verdad}
 
@@ -316,15 +314,18 @@ VHub-Verdict: violation;gate=policy_intake;code="VERDICT_VIOLATION";rule="contra
 {"@context":["https://w3id.org/dspace/2025/1/context.jsonld"],
  "@type":"ContractNegotiationError","code":"VERDICT_VIOLATION",
  "consumerPid":"urn:uuid:4be0d6c1-agg-neg-0017","providerPid":"urn:uuid:9c1f7a52-dso-neg-0042",
- "reason":["validation failed","validation failed"]}
+ "reason":["value must be one of 'aggregate', 'odrl:aggregate', 'http://www.w3.org/ns/odrl/2/aggregate', 'anonymize', 'odrl:anonymize', 'http://www.w3.org/ns/odrl/2/anonymize', … (21 allowed values)",
+           "value must be one of 'gteq', 'odrl:gteq', 'http://www.w3.org/ns/odrl/2/gteq', 'gt', 'odrl:gt', 'http://www.w3.org/ns/odrl/2/gt'",
+           "Constraint enr:minAggregation: signature not respected.",
+           "Action not allowed by profile metering."]}
 \end{lstlisting}
 
 El conector no ha recibido nada. La respuesta es el mensaje de error que DSP define para ese intercambio, un
 \cod{ContractNegotiationError} con los identificadores del proceso copiados de la petición. Un conector al otro
 lado lo entiende sin saber que existe Alexandria.
 
-\cod{reason} lleva un elemento por hallazgo, dos en este caso. Los hallazgos informativos, como el aviso de que
-el artefacto \cod{shacl} no se ejecuta, no se envían a la contraparte: quedan en \cod{:explain} y en el evento.
+\cod{reason} lleva un elemento por hallazgo, cuatro en este caso: dos del esquema y dos de las \emph{shapes}. Los
+hallazgos informativos no se envían a la contraparte: quedan en \cod{:explain} y en el evento.
 
 \subsection{La cabecera \texttt{VHub-Verdict}}
 
@@ -350,8 +351,8 @@ tail -n 1 var/client/events.jsonl
  "classification":"violation","action":"reject","evaluated":["1.0.0"],"matched":null,
  "codes":["VERDICT_VIOLATION"],
  "findings":[
-   {"slot":"odrl","source":"json-schema","severity":"Violation","path":"/permission/0/action","message":"validation failed"},
-   {"slot":"odrl","source":"json-schema","severity":"Violation","path":"/permission/1/constraint/0","message":"validation failed"},
+   {"slot":"odrl","source":"json-schema","severity":"Violation","path":"/permission/0/action","message":"value must be one of 'aggregate', 'odrl:aggregate', 'http://www.w3.org/ns/odrl/2/aggregate', 'anonymize', 'odrl:anonymize', 'http://www.w3.org/ns/odrl/2/anonymize', … (21 allowed values)"},
+   {"slot":"odrl","source":"json-schema","severity":"Violation","path":"/permission/1/constraint/0/operator","message":"value must be one of 'gteq', 'odrl:gteq', 'http://www.w3.org/ns/odrl/2/gteq', 'gt', 'odrl:gt', 'http://www.w3.org/ns/odrl/2/gt'"},
    … ]}
 \end{lstlisting}
 

@@ -24,7 +24,6 @@ bindings:
   - slot: odrl
     profile: https://flexgrid.example/odrl/profile/metering
     source: internal
-    version: "^1.0"
     obligation: mandatory
     conformance:
       - { role: json-schema, applies_to: policy_intake }

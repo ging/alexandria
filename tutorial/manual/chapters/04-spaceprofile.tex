@@ -34,7 +34,6 @@ bindings:
   - slot: odrl
     profile: https://flexgrid.example/odrl/profile/metering
     source: internal
-    version: "^1.0"
     obligation: mandatory
     conformance:
       - { role: json-schema, applies_to: policy_intake }
@@ -79,8 +78,8 @@ El compilador comprueba los invariantes entre parámetros. Por ejemplo, con una 
 \cod{max_staleness} de una hora:
 
 \begin{lstlisting}[style=out]
-error   LIFECYCLE_GRACE_TOO_SHORT     s-lifecycle.yaml#2:129 /lifecycle/grace_window grace_window must be at least min_grace_window
-error   LIFECYCLE_STALENESS_LT_TTL    s-lifecycle.yaml#2:133 /lifecycle/freshness/max_staleness max_staleness must be greater than ttl
+error   structure  LIFECYCLE_GRACE_TOO_SHORT     s-lifecycle.yaml#2:129 /lifecycle/grace_window grace_window must be at least min_grace_window
+error   structure  LIFECYCLE_STALENESS_LT_TTL    s-lifecycle.yaml#2:133 /lifecycle/freshness/max_staleness max_staleness must be greater than ttl
 \end{lstlisting}
 
 \section{Los \emph{bindings}}
@@ -111,25 +110,20 @@ La obligación decide qué pasa cuando un mensaje no conforma:
   \item \cod{optional}: no se evalúa.
 \end{itemize}
 
-\subsection{Rangos de versión}
+\subsection{Versión de un \emph{binding}}
 
-Un \emph{binding} interno no fija una versión del perfil: da un rango, y el compilador elige la mayor versión
-del \emph{bundle} que lo cumple.
+Un \emph{binding} \cod{internal} no lleva rango de versión. El \emph{bundle} contiene exactamente una versión del
+perfil enlazado, así que no hay nada que elegir: se puede omitir \cod{version} o escribir esa versión exacta
+(\cod{=1.0.0}). Si se escribe otra, el compilador falla con \cod{BINDING_VERSION_MISMATCH}.
 
-\noindent\begin{tabularx}{\linewidth}{@{}L{2.6cm}Y L{4.6cm}@{}}
-\toprule
-\textbf{Rango} & \textbf{Acepta} & \textbf{Ejemplo} \\
-\midrule
-\cod{=1.2.3} & Exactamente esa versión. & \\
-\texttt{\textasciicircum{}1.0} & Misma versión mayor, igual o superior. & \cod{1.0.0}, \cod{1.4.2}; no \cod{2.0.0} \\
-\texttt{\textasciicircum{}0.3} & Con mayor 0, misma versión menor. & \cod{0.3.0}, \cod{0.3.9}; no \cod{0.4.0} \\
-\texttt{\textasciitilde{}1.2} & Misma mayor y menor. & \cod{1.2.0}, \cod{1.2.7}; no \cod{1.3.0} \\
-\cod{1} & Sin operador, las partes que faltan son comodines. & cualquier \cod{1.x.y} \\
-\bottomrule
-\end{tabularx}
+\begin{bajoElCapo}[Por qué ya no hay rangos]
+Hasta la 0.3.0 un \emph{binding} interno decía \texttt{"\textasciicircum{}1.0"} y el compilador elegía. Pero
+el perfil puede heredar \cod{space.version}: al subir el espacio a 1.1.0 por cualquier motivo, el perfil pasaba a
+ser 1.1.0 y un \cod{=1.0.0} dejaba de resolver. Sin rangos, la versión del perfil la decide el propio perfil.
+\end{bajoElCapo}
 
-\medskip
-Las versiones preliminares, como \cod{1.1.0-rc1}, no satisfacen ningún rango.
+Un \emph{binding} \cod{vendored} sí lleva versión, y es obligatoria: el identificador de la copia local
+(\cod{=2025-1}).
 
 \subsection{Roles y gates}
 
@@ -143,28 +137,19 @@ Las versiones preliminares, como \cod{1.1.0-rc1}, no satisfacen ningún rango.
 \cod{dsp_message} & La envoltura del mensaje DSP. & \si \\
 \cod{policy_intake} & La política de una oferta, una petición o un acuerdo. & \si \\
 \cod{catalog_entry} & Las respuestas de catálogo. & \si \\
-\cod{pdp_load} & La política al cargarse en el motor de decisión. & \no \\
-\cod{credential_presentation} & Las credenciales presentadas. & \no \\
 \bottomrule
 \end{tabularx}
 
-\begin{trampaHabitual}[Dos gates del lenguaje no los aplica nadie]
-El lenguaje admite \cod{pdp_load} y \cod{credential_presentation}, y un \emph{binding} en ellos compila. Pero
-\cod{alexandria-client} solo conoce \cod{dsp_message}, \cod{policy_intake}, \cod{catalog_entry} y
-\cod{agreement_admission}. Un gate que ningún componente evalúa es documentación, no control.
-\end{trampaHabitual}
+\medskip
+El cliente tiene un cuarto gate, \cod{agreement_admission}, que no valida artefactos: decide si una transferencia
+puede usar su acuerdo (capítulo~\ref{ch:migracion}).
 
-\begin{trampaHabitual}[Un gate obligatorio cubierto solo por SHACL]
-Hoy ningún gate ejecuta SHACL: el cliente solo ejecuta \cod{json-schema}. Si un \emph{binding} \cod{mandatory}
-enlaza \emph{únicamente} \cod{shacl} a un gate, ese gate acepta cualquier mensaje. El compilador lo avisa:
-
-\begin{lstlisting}[style=out]
-warning GATE_SHACL_ONLY   shacl-only.yaml#2:145 /bindings/0/conformance gate policy_intake of mandatory slot odrl is covered only by shacl, which no gate executes yet: it will accept any message
-\end{lstlisting}
-
-Por eso Flexgrid enlaza los dos roles a \cod{policy_intake}: el esquema valida hoy, y las \emph{shapes} quedan
-publicadas para cuando haya motor.
-\end{trampaHabitual}
+\begin{notaPractica}[Los dos roles en el mismo gate]
+Flexgrid enlaza \cod{json-schema} y \cod{shacl} a \cod{policy_intake}. Desde la 0.4 el cliente ejecuta los dos:
+el esquema comprueba la forma compacta y las \emph{shapes}, el grafo expandido. El compilador garantiza que ambos
+dan el mismo veredicto (\cod{PARITY_MISMATCH}), y las \emph{shapes} añaden avisos que el esquema no puede dar,
+como el uso de un término obsoleto (capítulo~\ref{ch:shacl}).
+\end{notaPractica}
 
 \section{Perfiles vendorizados}
 
@@ -187,7 +172,8 @@ resuelve contra la red, hay que tener una copia local. El compilador la busca en
 \end{lstlisting}
 
 El campo \cod{profile} tiene que coincidir con el del \emph{binding}. Cada artefacto declara su ruta, su rol y
-su tipo. El campo \cod{url} es importante en los contextos JSON-LD: es la URL con la que los mensajes los citan,
+su tipo. Las \emph{shapes} vendorizadas tienen que ser SHACL Core: si usan SHACL-SPARQL, SHACL-AF o SHACL-JS el
+compilador falla con \cod{SHACL_UNSUPPORTED_FEATURE}. El campo \cod{url} es importante en los contextos JSON-LD: es la URL con la que los mensajes los citan,
 y el cliente solo resolverá las URL que el paquete declare.
 
 \begin{notaPractica}[La copia de este tutorial es reducida]
@@ -202,7 +188,7 @@ Sin la opción \cod{-vendor}, el \emph{binding} no resuelve:
 ../../../bin/alexandriac validate dsl/flexgrid-1.0.0.yaml
 \end{lstlisting}
 \begin{lstlisting}[style=out]
-error   BINDING_UNRESOLVED   flexgrid-1.0.0.yaml#2:148 /bindings/1 no vendored copy of https://w3id.org/dspace/2025/1 2025-1 for slot dsp
+error   resolution BINDING_UNRESOLVED   flexgrid-1.0.0.yaml#2:147 /bindings/1 no vendored copy of https://w3id.org/dspace/2025/1 2025-1 for slot dsp
 alexandriac: 1 errors
 \end{lstlisting}
 
@@ -237,7 +223,7 @@ cuatro artefactos del espacio.
 \toprule
 \textbf{Artefacto del espacio} & \textbf{Contenido} \\
 \midrule
-\cod{space/space-lock.json} & La resolución: versión elegida de cada \emph{binding}, sus artefactos con SHA-256 y gates, los parámetros de ciclo de vida y los perfiles declarables. \\
+\cod{space/space-lock.json} & Informativo: versión de cada \emph{binding}, sus artefactos con SHA-256 y gates, los parámetros de ciclo de vida y los perfiles declarables. No viaja en el paquete del hub. \\
 \cod{space/prof.ttl} & Manifiesto PROF del espacio: un \cod{prof:isProfileOf} por \emph{binding} y un descriptor por artefacto. \\
 \cod{space/shacl-union.ttl} & Las \emph{shapes} de los \emph{bindings} obligatorios, concatenadas por gate. \\
 \cod{space/spec.html} & Tabla legible de \emph{bindings}. \\
@@ -245,8 +231,11 @@ cuatro artefactos del espacio.
 \end{tabularx}
 
 \medskip
-El \cod{space-lock.json} es el equivalente a un fichero de bloqueo de dependencias. Donde el YAML decía
-\texttt{"\textasciicircum{}1.0"}, el bloqueo dice qué se eligió y con qué bytes:
+El \cod{space-lock.json} es el equivalente a un fichero de bloqueo de dependencias: dice qué se resolvió y con
+qué bytes. En el hub su papel lo cumple el manifiesto firmado del paquete, que lleva los mismos datos
+(capítulo~\ref{ch:release}); por eso el lock no se publica. En la línea de órdenes sirve para la siguiente
+compilación: con \cod{-previous-lock}, una copia vendorizada que cambia de bytes sin cambiar de versión es
+\cod{VENDORED_CONTENT_CHANGED}.
 
 \begin{lstlisting}[style=json]
 { "slot": "odrl", "source": "internal", "obligation": "mandatory",
@@ -255,10 +244,10 @@ El \cod{space-lock.json} es el equivalente a un fichero de bloqueo de dependenci
   "artifacts": [
     { "path": "profiles/odrl/metering/1.0.0/schema.json", "role": "json-schema",
       "media_type": "application/schema+json", "applies_to": ["policy_intake"],
-      "sha256": "fa70ada7f8c3e45426e804c1883da0a338d3e718425211ad86626d702cdc5e09" },
+      "sha256": "350e469f5cd00b44ca3963fb20f9f11a831c0b704e704d5d2b84c594c5e7edc4" },
     { "path": "profiles/odrl/metering/1.0.0/shapes.ttl", "role": "shacl",
       "media_type": "text/turtle", "applies_to": ["policy_intake"],
-      "sha256": "43d5fb036d58eea976c45b4af11575ec0e012162ce2b29ad35185900eb4929c8" },
+      "sha256": "eb5ed89f368fccff2ea1a1aceedc5270d9349c2c7dfb537ba6e565f38f33674a" },
     … ] }
 \end{lstlisting}
 
@@ -275,20 +264,22 @@ algo es editar una línea del espacio, sin tocar el perfil.
 \textbf{Código} & \textbf{Causa} \\
 \midrule
 \cod{SLOT_DUP} & Dos \emph{bindings} para el mismo slot. \\
-\cod{BINDING_UNRESOLVED} & Ninguna versión del \emph{bundle} cumple el rango, o falta la copia vendorizada. \\
+\cod{BINDING_UNRESOLVED} & El \emph{bundle} no contiene el perfil, o falta la copia vendorizada. \\
+\cod{BINDING_VERSION_MISMATCH} & Un \emph{binding} interno nombra una versión que no es la del \emph{bundle}. \\
 \cod{BINDING_BASE_MISMATCH} & Un slot distinto de \cod{odrl} declarado como \cod{internal}: el lenguaje solo tiene documentos \cod{OdrlProfile}. \\
-\cod{ARTIFACT_MISSING} & Se pide un rol que el perfil no produce, como \cod{cedar-mapping}. \\
-\cod{MANDATORY_UNVERIFIABLE} & Un \emph{binding} obligatorio sin gates. El esquema lo detiene antes, como error \cod{SCHEMA}. \\
+\cod{ARTIFACT_MISSING} & Se pide un rol que el perfil no produce, como \cod{shacl} a una copia vendorizada que solo trae \cod{json-schema}. \\
+\cod{MANDATORY_UNVERIFIABLE} & Un \emph{binding} obligatorio sin gates. \\
+\cod{PROFILE_UNBOUND} & Un \cod{OdrlProfile} del \emph{bundle} que ningún \emph{binding} enlaza. \\
 \cod{VIA_CYCLE} & \cod{via} contiene el propio perfil. \\
 \bottomrule
 \end{tabularx}
 
 \medskip
-Las salidas reales de los dos primeros:
+Las salidas reales de dos de ellos:
 
 \begin{lstlisting}[style=out]
-error   SLOT_DUP             s-slot-dup.yaml#2:156 /bindings/2/slot slot odrl has more than one binding
-error   BINDING_UNRESOLVED   s-unresolved.yaml#2:139 /bindings/0 no release of https://flexgrid.example/odrl/profile/metering satisfies ^2.0 in the bundle
+error   structure  SLOT_DUP                   s-slot-dup.yaml#2:154 /bindings/2/slot slot odrl has more than one binding
+error   resolution BINDING_VERSION_MISMATCH   s-unresolved.yaml#2:142 /bindings/0/version internal binding version =2.0.0 is not the bundle release of https://flexgrid.example/odrl/profile/metering (1.0.0); omit it or name that exact version
 \end{lstlisting}
 
 En todos los mensajes, \texttt{\#2} es el número de documento dentro del flujo YAML, y lo que sigue a los dos puntos

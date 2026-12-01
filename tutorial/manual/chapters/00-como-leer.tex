@@ -15,8 +15,8 @@ El recorrido tiene cinco partes y cada una se apoya en la anterior:
         \cod{alexandriac}, cómo valida y cómo se versiona.
   \item \textbf{El hub.} Cómo \cod{alexandria-server} convierte ese YAML en una versión firmada, con fechas y auditoría.
   \item \textbf{El borde.} Cómo \cod{alexandria-client} sincroniza esas versiones y decide sobre cada mensaje DSP.
-  \item \textbf{Revisión de SHACL.} Qué está hecho, qué no, qué falla cuando se ejecutan de verdad las \emph{shapes}
-        generadas y qué haría falta para cerrarlo.
+  \item \textbf{SHACL en el borde.} Cómo se pasó de unas \emph{shapes} que nadie ejecutaba a un cliente que las
+        aplica a cada mensaje, y qué garantiza el compilador desde la especificación 0.4.
 \end{enumerate}
 
 \section*{Convenciones}
@@ -31,17 +31,17 @@ Fondo gris & Contenido de un fichero: YAML, JSON o Turtle. \\
 Caja azul, «Idea clave» & El concepto que conviene retener de la sección. \\
 Caja ámbar, «Trampa habitual» & Un comportamiento que sorprende la primera vez. \\
 Caja gris, «Bajo el capó» & Dónde está en el código lo que se acaba de ver. \\
-Caja roja, «Hallazgo» & Un defecto o una carencia detectada durante la revisión. \\
+Caja roja, «Hallazgo» & Un defecto o una carencia detectada durante la revisión de SHACL. \\
 \bottomrule
 \end{tabularx}
 
 \section*{Qué necesitas}
 
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-  \item Go 1.22 o posterior y \cod{make} para compilar (\texttt{make build}).
+  \item Go 1.26 o posterior y \cod{make} para compilar (\texttt{make build}).
   \item \cod{curl} y \cod{python3} (solo biblioteca estándar) para las llamadas y para leer JSON.
-  \item Para reproducir la revisión de SHACL del capítulo~\ref{ch:shacl}: un entorno virtual de Python con
-        \cod{pyshacl} y \cod{jsonschema}.
+  \item Opcional, para repetir con un segundo motor la comparación del capítulo~\ref{ch:shacl}: un entorno
+        virtual de Python con \cod{pyshacl} y \cod{jsonschema}.
 \end{itemize}
 
 \section*{Los ficheros del tutorial}
@@ -56,12 +56,12 @@ Todo lo que se cita vive en \cod{tutorial/manual/examples/}:
 \cod{dsl/flexgrid-1.0.0.yaml} & Perfil 1.0.0 más el \cod{SpaceProfile} 1.0.0: el primer borrador que se publica. \\
 \cod{dsl/flexgrid-1.1.0.yaml} & Versión compatible: una finalidad nueva y una acción obsoleta. \\
 \cod{dsl/flexgrid-2.0.0.yaml} & Versión de ruptura: la acción obsoleta se retira. \\
-\cod{dsl/health-0.3.0.yaml} & Segundo perfil, de uso secundario de datos de salud. \\
+\cod{dsl/health-1.0.0.yaml} & Segundo perfil, de uso secundario de datos de salud. \\
 \cod{vendor/dsp/2025-1/} & Copia local reducida de DSP 2025-1 para el \emph{binding} vendorizado. \\
 \cod{msgs/} & Los mensajes DSP que se envían: \cod{m1}–\cod{m6}, el acuerdo \cod{a1} y las transferencias. \\
 \cod{rules/} & Las tres reglas del cliente que se adaptan. \\
 \cod{lab/} & \cod{server.yaml}, \cod{client.yaml} y \cod{env.sh}, el guion del laboratorio. \\
-\cod{shacl/harness.py} & El banco de pruebas de la revisión de SHACL. \\
+\cod{shacl/harness.py} & El banco de pruebas con pySHACL de la revisión de SHACL. \\
 \bottomrule
 \end{tabularx}
 
