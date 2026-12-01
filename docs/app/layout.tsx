@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     template: '%s | Alexandria',
     default: 'Alexandria',
   },
-  description: 'Alexandria documentation',
+  description: 'Author, version and publish the profiles, vocabularies and schemas of a data space.',
 };
 
 export default function Layout({ children }: LayoutProps<'/'>) {

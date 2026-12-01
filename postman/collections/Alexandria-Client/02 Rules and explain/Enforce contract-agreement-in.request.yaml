@@ -1,0 +1,38 @@
+$kind: http-request
+method: PUT
+url: '{{clientAdmin}}/rules/contract-agreement-in'
+order: 5000
+headers:
+- key: Content-Type
+  value: application/json
+- key: If-Match
+  value: '{{rulesEtag}}'
+body:
+  type: text
+  content: |-
+    {
+      "id": "contract-agreement-in",
+      "priority": 170,
+      "listener": "dsp-ingress",
+      "match": {
+        "method": "POST",
+        "path": "/negotiations/{consumerPid}/agreement"
+      },
+      "message": "ContractAgreementMessage",
+      "verify": {
+        "gates": [
+          "dsp_message",
+          "policy_intake"
+        ],
+        "select": "/agreement"
+      },
+      "mode": "enforce"
+    }
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      pm.collectionVariables.set('rulesEtag', pm.response.headers.get('ETag'));
+    });

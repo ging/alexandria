@@ -1,73 +1,20 @@
 ---
-title: Introduction
-description: Documentation of Alexandria, the reference implementation of the Vocabulary Hub specification v0.3.0 for dataspaces.
+title: Alexandria documentation
+description: Define, version and publish the profiles, vocabularies and schemas a data space relies on.
 ---
 
-import { Card, Cards } from 'fumadocs-ui/components/card';
-import { Callout } from 'fumadocs-ui/components/callout';
+Participants in a data space exchange data under shared rules. For those rules to mean the same thing to everyone, the space needs a common vocabulary, policy profiles that say which actions and constraints are allowed, machine-readable schemas and shapes to check documents against, and a clear history of how all of that changes. Alexandria is the tool a data space uses to author those artifacts, release them under versions with known dates and publish them where every participant can find them.
 
-# Alexandria Documentation
+The work starts in YAML. An `OdrlProfile` defines the space's own terms, such as an action `mob:shareTelemetry` or a constraint `mob:region`. A `SpaceProfile` binds that profile, and external standards such as the Dataspace Protocol, to the documents they govern. From those two documents the compiler generates an RDF vocabulary, a JSON-LD context, a JSON Schema, SHACL shapes and a specification page. The Hub adds review, versioning, signatures and stable URLs, and it can also host or mirror vocabularies that are not generated from a profile.
 
-**Alexandria** is the reference implementation of the **Vocabulary Hub specification v0.3.0**: a hub that governs and publishes the vocabularies and policy profiles of a dataspace, and an edge proxy that validates Dataspace Protocol (DSP) traffic against them without contacting the hub on the request path.
+Anything that can read a URL can use what the Hub publishes: a connector, a catalog, a validation pipeline or a person reading the specification. For participants who want the rules enforced on their own traffic, the Edge Client keeps a verified copy of the current release next to their connector and checks Dataspace Protocol messages against it.
 
-<Callout type="info">
-The repository is a single Go module with three binaries and a web console:
+## Start with a working example
 
-- **`alexandria-server`** (`C-HUB`) — namespaces and stewards, vocabulary registry, release lifecycle, signed credentials and immutable publication.
-- **`alexandria-client`** (`C-CLI`) — L7 edge proxy in front of an unmodified DSP connector, with verified synchronization and a dynamic rule set.
-- **`alexandriac`** — offline compiler of the `alexandria.profiles/v1` profile language.
-- **Console** (`gui/`) — browser application for both binaries, optionally embedded in them under `/ui/`.
-</Callout>
+The [quickstart](/docs/getting-started/quickstart) runs a complete release cycle on your machine. To see the files and requests behind it, start with [the first GreenCity tutorial](/docs/tutorials/01-first-profile-dsl). It compiles one YAML file into the vocabulary, context, JSON Schema and SHACL shapes that the Hub can publish.
 
-<Callout type="warn">
-**Laboratory notice (`DP-14`).** The sample configurations, the `fake-idp` identity provider, the `fake-connector`, local signing keys and self-signed TLS certificates are for laboratory and proof-of-concept use. They are not a production deployment.
-</Callout>
+## Find a reference
 
----
+Use the [Profile Language guide](/docs/vhub/profiles-dsl) while authoring YAML, the [Hub reference](/docs/vhub/server) when publishing a release or a vocabulary, and the [Edge Client reference](/docs/vhub/client) when enforcing a release at a connector. The [HTTP endpoint reference](/docs/development/endpoints) lists every operation you can call directly.
 
-## What the System Does
-
-1. **Governs releases.** Stewards author a draft, the hub validates it (compiler phases `syntax` to `artifacts`), freezes it as a candidate and, on approval, computes the lifecycle dates (`published_at`, `new_content_from`, `enforced_from`) and publishes a package.
-2. **Signs everything clients rely on.** Version listings, version records and package manifests are W3C Verifiable Credentials 2.0 secured with `eddsa-jcs-2022`.
-3. **Publishes immutably.** Artefacts under `/pub` are content-addressed and cacheable forever; only head redirects change.
-4. **Validates at the edge.** The client synchronizes and verifies packages in the background (`S1`–`S13`), then classifies each DSP message as `ok`, `warning` or `violation` and acts according to the rule mode (`observe`, `shadow`, `enforce`).
-5. **Migrates without breakage.** A breaking release opens a grace window in which both versions are accepted; messages valid only under the old version are forwarded with a `VHub-Verdict` notice until the new one is enforced.
-
-The implementation covers the 88 normative requirements of *Vocabulary Hub 0.4* (`REQ-SYS`, `REQ-HUB`, `REQ-CLI`, `REQ-DOC`) and both closed code catalogs (Hub and Profile Language).
-
----
-
-## Explore the Documentation
-
-<Cards>
-  <Card
-    title="Getting Started"
-    href="./getting-started"
-    description="Components, prerequisites, a quickstart for the demo and the lab, and the configuration reference."
-  />
-  <Card
-    title="Tutorials"
-    href="./tutorials"
-    description="Hands-on path: compile a profile, govern a release, run the edge proxy, replay the F6 scenario and explore failure cases."
-  />
-  <Card
-    title="Vocabulary Hub (vhub)"
-    href="./vhub"
-    description="Reference for the profile language, alexandria-server, alexandria-client, the console and the code catalog."
-  />
-  <Card
-    title="Architecture"
-    href="./architecture"
-    description="Hexagonal layout, the two bounded contexts, the shared core and the adapters."
-  />
-  <Card
-    title="API & Development"
-    href="./development"
-    description="Endpoints, authentication, observability, conformance suite, testing and CI."
-  />
-  <Card
-    title="Decisions"
-    href="./adr"
-    description="PoC decisions DP-1 to DP-14, open questions and the historical ADRs."
-  />
-</Cards>
+The [0.4 decision record](/docs/adr/0011-vhub-v040-specification) explains the choices behind signing, validation and release timing. The [architecture guide](/docs/architecture) maps those responsibilities to the source code.

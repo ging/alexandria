@@ -1,206 +1,224 @@
 ---
-title: "2. Hub Governance & Authoring Lifecycle"
-description: "Set up the GreenCity Mobility namespace, appoint steward sergio, publish a hosted vocabulary, and release 1.0.0 via the Authoring Studio or HTTP API."
+title: 2. Publish the first release
+description: Create the mobility namespace, appoint its steward, register the vocabulary, publish the profile as version 1.0.0 and download the published files.
 ---
 
-import { Steps } from 'fumadocs-ui/components/steps';
-import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
-import { Callout } from 'fumadocs-ui/components/callout';
+In the [first exercise](/docs/tutorials/01-first-profile-dsl) the compiler wrote files on your machine. Publishing turns them into a release: a set of files under a version number and a date, signed by the Hub and served at addresses every participant can rely on. This exercise uses the lab from the [quickstart](/docs/getting-started/quickstart#start-the-lab-used-by-the-tutorials), so the identity provider and the Hub must be running and `var/clock` must read `2026-09-01T09:00:00Z`.
 
-# 2. Hub Governance & Authoring Lifecycle
+The flow has three roles. Ana, an administrator, creates the namespace and appoints Sergio as its steward. Sergio uploads the vocabulary, submits the profile as a draft and approves it. Everyone else only reads.
 
-In **[Tutorial 1](./01-first-profile-dsl)** we validated and compiled `mobility-v1.0.0.yaml` locally. Now let's put it on **`alexandria-server`**, the central Vocabulary Hub (`C-HUB`), so every GreenCity participant can discover and verify it safely.
-
-We'll walk through **two super-clear flows**:
-- **Flow 1** — Bootstrap the `mobility` namespace (`ana · admin`), copy the Hub DID, appoint steward `sergio`, and upload `mobility-vocab`.
-- **Flow 2** — Author, validate (the five compiler phases), propose, review, approve `1.0.0`, and explore immutable `/pub` outputs.
-
-*(Both the **Console UI** with video walkthroughs and equivalent **`curl` commands** are shown side by side below!)*
-
----
-
-## Flow 1 — Bootstrap `mobility`, Appoint Steward & Upload Vocabulary
-
-<FlowVideo
-  src="/videos/flow-01-bootstrap.mp4"
-  title="Flow 1 · Bootstrap mobility namespace, appoint steward sergio & upload vocabulary"
-  caption="ana creates mobility and appoints sergio; sergio switches identity and publishes revision 1 of mobility-vocab."
-/>
-
-<Steps>
-
-### Sign in as `ana` and create the `mobility` namespace
-
-Only a hub administrator (`vhub-admin`) can create namespaces and manage stewards. Note that admins **cannot** mutate namespace contents unless explicitly assigned as a steward too—clean separation of duties!
-
-<Tabs items={['Console UI', 'CLI / curl']}>
-<Tab value="Console UI">
-
-1. Open **Identity** (`Anonymous` top right) → **Sign in with OIDC** → click **`ana · admin`**.
-2. In **Namespaces**, click **New namespace**, set slug **`mobility`** and title **`GreenCity Mobility`**, then click **Create namespace**.
-3. The hub jumps straight to **Overview**. Copy the **Hub DID** badge (you'll paste it into `alexandria-client` next!) and click **Assign steward** → subject **`sergio`**.
-
-</Tab>
-<Tab value="CLI / curl">
-
-```bash
-export HUB=https://127.0.0.1:8443
-ADMIN=$(./bin/fake-idp token --sub ana --roles vhub-admin)
-
-# Create namespace
-curl -k -s -X POST "$HUB/v1/namespaces" \
-  -H "Authorization: Bearer $ADMIN" \
-  -H "Content-Type: application/json" \
-  -d '{"slug":"mobility","title":"GreenCity Mobility"}'
-
-# Appoint steward sergio (using your fake-idp issuer)
-curl -k -s -X PUT "$HUB/v1/namespaces/mobility/stewards/sergio" \
-  -H "Authorization: Bearer $ADMIN" \
-  -H "Content-Type: application/json" \
-  -d '{"iss":"http://127.0.0.1:9400","sub":"sergio","label":"Sergio — Mobility Steward"}'
+```mermaid
+sequenceDiagram
+    %% Ana creates the namespace and appoints Sergio; Sergio drafts, proposes and approves; the Hub signs and publishes.
+    participant A as Ana (admin)
+    participant S as Sergio (steward)
+    participant H as Hub
+    A->>H: Create namespace mobility
+    A->>H: Appoint sergio as steward
+    S->>H: Upload vocab.ttl
+    S->>H: Create draft from profile.yaml
+    S->>H: Validate and propose
+    H-->>S: Frozen candidate with compiled files
+    S->>H: Approve
+    H-->>S: Signed version record
+    Note over H: Files served under /pub
 ```
 
-</Tab>
-</Tabs>
+## Prepare the shell
 
-### Switch to `sergio` and upload `mobility-vocab`
+Use the shell from the first exercise, so `LAB`, `PROFILE` and `PROFILE_OUT` are still set. Define a few helpers. `hub` trusts the lab certificate. `token` asks the lab identity provider for an access token, using the lab clock so the token is valid at the simulated date.
 
-Create `/tmp/mobility-vocab.ttl`:
+```bash
+HUB=https://127.0.0.1:8443
+NS="$HUB/v1/namespaces/mobility"
+hub() { curl --cacert var/tls/hub.crt -fsS "$@"; }
+token() { ./bin/fake-idp token -clock-file var/clock "$@"; }
 
-```turtle
-@prefix mob:  <https://mobility.example/ns/> .
+ADMIN=$(token --sub ana --admin)
+STEWARD=$(token --sub sergio)
+```
+
+The lab identity provider issues a token for whatever subject you ask for. That is convenient here and the reason it must never run outside a lab. A token is valid for one hour of lab time. If you move the clock later, request new tokens.
+
+## Create the namespace and appoint a steward
+
+A namespace groups everything that belongs to one data space: its stewards, its vocabularies and its release history. Only an administrator can create one.
+
+```bash
+hub -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' \
+  -d '{"slug":"mobility","title":"GreenCity Mobility"}' "$HUB/v1/namespaces" | jq .
+```
+
+```json
+{
+  "@context": "https://127.0.0.1:8443/pub/_vhub/v1/context.jsonld",
+  "created_at": "2026-09-01T09:00:00Z",
+  "id": "https://127.0.0.1:8443/v1/namespaces/mobility",
+  "slug": "mobility",
+  "title": "GreenCity Mobility",
+  "type": "Namespace"
+}
+```
+
+A steward is identified by the issuer and subject of their token, not by a user name stored in the Hub. Appoint the subject `sergio` from the lab issuer.
+
+```bash
+hub -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' \
+  -d '{"iss":"http://127.0.0.1:9400","sub":"sergio"}' "$NS/stewards" | jq '{iss, sub, assigned_by}'
+```
+
+```json
+{
+  "iss": "http://127.0.0.1:9400",
+  "sub": "sergio",
+  "assigned_by": "http://127.0.0.1:9400#ana"
+}
+```
+
+In the Console, sign in as **ana**, create `mobility` in **Namespaces** and assign **sergio** as steward. Then sign in as Sergio for the remaining steps.
+
+<FlowVideo src="/videos/flow-01-bootstrap.mp4" title="Create a namespace and appoint a steward" caption="Ana creates mobility. Sergio registers a hosted vocabulary and uploads its first revision." />
+
+## Register the vocabulary
+
+A vocabulary in the Hub is a document with a stable address and a history of revisions. It can be `hosted`, when the steward uploads it, or `proxy`, when the Hub fetches it from an upstream URL. Register the generated Turtle vocabulary as a hosted one, so partners can look up GreenCity's terms independently of any profile release.
+
+```bash
+steward() { hub -H "Authorization: Bearer $STEWARD" "$@"; }
+
+steward -H 'Content-Type: application/json' \
+  -d '{"name":"mobility-vocab","kind":"hosted","media_type":"text/turtle"}' \
+  "$NS/vocabularies" | jq '{name, kind, media_type}'
+steward -X PUT -H 'Content-Type: text/turtle' \
+  --data-binary "@$PROFILE_OUT/vocab.ttl" \
+  "$NS/vocabularies/mobility-vocab/content" | jq '{id, n, size, digest}'
+```
+
+```json
+{
+  "id": "https://127.0.0.1:8443/pub/mobility/vocab/mobility-vocab/r/1",
+  "n": 1,
+  "size": 3437,
+  "digest": "ni:///sha-256;1PXVstHtJlt28P47PQCWVLOAq_E3tGBvJbE36_qxtqQ"
+}
+```
+
+The Hub checked that the upload parses as Turtle before storing it. `/pub/mobility/vocab/mobility-vocab` now redirects to the latest revision, and `/r/1` always returns exactly these bytes. Uploading the same bytes again keeps revision 1. Different bytes create revision 2.
+
+## Submit, validate and propose the profile
+
+A draft is the YAML bundle of the release, the same file you compiled in the first exercise. The response's `id` is the draft's full URL.
+
+```bash
+DRAFT=$(steward -H 'Content-Type: application/yaml' --data-binary "@$PROFILE" \
+  "$NS/drafts" | jq -er .id)
+steward -X POST "${DRAFT}:validate" | jq '{valid, class, findings}'
+```
+
+```json
+{
+  "valid": true,
+  "class": "initial",
+  "findings": []
+}
+```
+
+Validation runs the same compiler as `alexandriac`, plus the checks only the Hub can make, such as comparing against the namespace's latest release. `class` is the Hub's classification of the release: `initial` for the first one, then `compatible` or `breaking`. A compatible release, such as a new term or a corrected label, takes effect after a short propagation window. A breaking one, such as a removed action, also opens a grace window for the previous version.
+
+Proposing freezes the draft into a candidate: the compiled files, the differences from the previous release, the class and the planned dates. Sergio could keep editing the draft while someone reviews the candidate. List the files it would publish.
+
+```bash
+CANDIDATE=$(steward -X POST "${DRAFT}:propose" | jq -er .id)
+steward "$CANDIDATE" | jq '{version, class, files: [.files[].path]}'
+```
+
+```json
+{
+  "version": "1.0.0",
+  "class": "initial",
+  "files": [
+    "profiles/dsp/vendored/2025-1/context.jsonld",
+    "profiles/dsp/vendored/2025-1/dsp-messages.schema.json",
+    "profiles/odrl/mobility/1.0.0/context.jsonld",
+    "profiles/odrl/mobility/1.0.0/prof.ttl",
+    "profiles/odrl/mobility/1.0.0/schema.json",
+    "profiles/odrl/mobility/1.0.0/shapes.ttl",
+    "profiles/odrl/mobility/1.0.0/spec.html",
+    "profiles/odrl/mobility/1.0.0/vocab.ttl",
+    "sources/draft.yaml",
+    "space/prof.ttl",
+    "space/shacl-union.ttl",
+    "space/spec.html"
+  ]
+}
+```
+
+The release carries its own YAML source (`sources/draft.yaml`), so anyone can recompile it and check the result.
+
+## Approve
+
+Approval signs the manifest and the version record and fixes the dates.
+
+```bash
+steward -H 'Content-Type: application/json' -d '{}' "${CANDIDATE}:approve" \
+  | jq '.credentialSubject | {version, published_at, new_content_from, enforced_from}'
+```
+
+```json
+{
+  "version": "1.0.0",
+  "published_at": "2026-09-01T09:00:00Z",
+  "new_content_from": "2026-09-01T09:00:00Z",
+  "enforced_from": "2026-09-01T09:00:00Z"
+}
+```
+
+For an initial release the three dates coincide: there is nothing earlier to migrate from, so `1.0.0` applies as soon as it is published. The fourth exercise shows how the dates spread apart for a breaking release. The signed version listing now names the Hub as issuer and lists the version.
+
+```bash
+hub "$NS/versions" | jq '{issuer, versions: [.credentialSubject.versions[].version]}'
+```
+
+```json
+{
+  "issuer": "did:key:z6MkhXhXcjaupSYSCkKCsMdnUtNK6aJjBLLGHG9qvviAGUM1",
+  "versions": ["1.0.0"]
+}
+```
+
+Your `issuer` will differ: it is derived from the signing key the Hub created on its first start. Clients use it to verify every signature.
+
+In **Authoring**, paste the contents of `examples/mobility/profile.yaml` into a new draft using the **Code** view. **Validate**, **Propose** and **Approve & publish** perform the same operations as the HTTP calls above.
+
+<FlowVideo src="/videos/flow-02-authoring-release.mp4" title="Review and publish version 1.0.0" caption="Sergio reviews the candidate’s generated files before approving the first release." />
+
+## Use what you published
+
+Every file of the release now has a public address that needs no token. The profile routes point at the newest version in force that contains the profile, so a catalog or a validation pipeline can link them once and follow later releases. `hub -L` follows the redirect.
+
+```bash
+PUB="$HUB/pub/mobility/profiles/odrl/mobility"
+hub -L "$PUB/schema.json" | jq -r .title
+hub -L "$PUB/shapes.ttl" | head -n 3
+```
+
+```text
+GreenCity Mobility Policy Profile 1.0.0 - ODRL policy (DSP 2025-1 compact form)
+@prefix gen: <https://mobility.example/odrl/profile/mobility/shapes#> .
+@prefix mob: <https://mobility.example/ns/> .
 @prefix odrl: <http://www.w3.org/ns/odrl/2/> .
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
-@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
-
-mob:shareTelemetry a odrl:Action ;
-  odrl:includedIn odrl:use ;
-  rdfs:label "Share Telemetry"@en ;
-  skos:definition "Access and stream real-time fleet telemetry datasets."@en .
-
-mob:region a odrl:LeftOperand ;
-  rdfs:label "Authorized Region"@en ;
-  skos:definition "Geographic zone where telemetry may be processed (e.g. EU, ES)."@en .
 ```
 
-<Tabs items={['Console UI', 'CLI / curl']}>
-<Tab value="Console UI">
-
-1. Switch **Identity** → **Sign in with OIDC** → **`sergio · steward`**.
-2. Open **Vocabularies** (`g v`) → **Register vocabulary** → name **`mobility-vocab`** (`hosted`, `text/turtle`).
-3. Click **`mobility-vocab`**, click **Upload content**, paste `/tmp/mobility-vocab.ttl`, and click **Publish revision**.
-
-</Tab>
-<Tab value="CLI / curl">
+To pin a version instead, add it to the path, as in `$PUB/1.0.0/schema.json`. The namespace root redirects to the current ODRL context, which is what a JSON-LD processor needs.
 
 ```bash
-STEWARD=$(./bin/fake-idp token --sub sergio)
-
-# Register vocabulary
-curl -k -s -X POST "$HUB/v1/namespaces/mobility/vocabularies" \
-  -H "Authorization: Bearer $STEWARD" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"mobility-vocab","kind":"hosted","media_type":"text/turtle"}'
-
-# Upload revision 1
-curl -k -i -X PUT "$HUB/v1/namespaces/mobility/vocabularies/mobility-vocab/content" \
-  -H "Authorization: Bearer $STEWARD" \
-  -H "Content-Type: text/turtle" \
-  --data-binary @/tmp/mobility-vocab.ttl
+curl --cacert var/tls/hub.crt -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$HUB/pub/mobility"
 ```
 
-</Tab>
-</Tabs>
-
-Your Turtle vocabulary is now immutable at `/pub/mobility/vocab/mobility-vocab/r/1`, with `/pub/mobility/vocab/mobility-vocab` issuing a `303` redirect to the latest revision.
-
-</Steps>
-
----
-
-## Flow 2 — Authoring Studio, Candidate Review & Initial Release `1.0.0`
-
-Now let's bring `/tmp/mobility-v1.0.0.yaml` through the full **draft → validate → propose → approve** workflow and inspect the published artifacts!
-
-<FlowVideo
-  src="/videos/flow-02-authoring-release.mp4"
-  title="Flow 2 · Authoring Studio (Code ↔ Split ↔ Form), validation, Propose, Approve 1.0.0 & /pub"
-  caption="Creating the v1.0.0 draft inline, switching between Code and Split Studio views, validating, proposing, approving 1.0.0, and inspecting /hub/pub."
-/>
-
-<Steps>
-
-### Create and validate the `1.0.0` draft
-
-<Tabs items={['Console UI', 'CLI / curl']}>
-<Tab value="Console UI">
-
-1. Go to **Authoring** (`g a`) and press **`n`** (or click **New draft**) to open the full-height studio.
-2. Notice **Form**, **Split**, and **Code** (`f` / `s` / `y`) stay live-synchronized! Switch to **Code**, paste `/tmp/mobility-v1.0.0.yaml`, then switch back to **Split** and toggle **ODRL Profile ↔ Space Profile** (`1` / `2`) to review your structured forms.
-3. Click **Create draft** (or `⌘↵`), then click **Validate** to verify the bundle passes every compiler phase (`syntax`, `structure`, `resolution`, `evolution`, `artifacts`) and the Hub checks.
-
-</Tab>
-<Tab value="CLI / curl">
-
-```bash
-# The draft body is the YAML stream itself
-DRAFT=$(curl -k -s -X POST "$HUB/v1/namespaces/mobility/drafts" \
-  -H "Authorization: Bearer $STEWARD" \
-  -H "Content-Type: application/yaml" \
-  --data-binary @/tmp/mobility-v1.0.0.yaml | jq -r '.id | split("/")[-1]')
-
-# Run dry-run validation (no state change)
-curl -k -s -X POST "$HUB/v1/namespaces/mobility/drafts/$DRAFT:validate" \
-  -H "Authorization: Bearer $STEWARD"
+```text
+303 https://127.0.0.1:8443/pub/mobility/1.0.0/profiles/odrl/mobility/1.0.0/context.jsonld
 ```
 
-</Tab>
-</Tabs>
+Redirects are never cached. The files they lead to never change, so they carry a one-year cache lifetime and an `ETag` equal to their SHA-256. The [Hub reference](/docs/vhub/server#finding-a-published-file) lists the other routes.
 
-### Propose candidate, inspect compiled artifacts & approve `1.0.0`
-
-When you click **Propose** (`POST …:propose`), the server compiles the entire bundle into an **immutable candidate** so reviewers can inspect every generated file (`context.jsonld`, `schema.json`, `shapes.ttl`, rendered `spec.html`) and the diff against head **before** approving.
-
-<Tabs items={['Console UI', 'CLI / curl']}>
-<Tab value="Console UI">
-
-1. Click **Propose** to freeze the candidate.
-2. Browse the **Summary** tab (planned dates + diff) and open the **Files** tab to inspect any compiled artifact inline—including rendered **`spec.html`**.
-3. Click **Approve & publish** (`1.0.0` is class **`initial`**, so `new_content_from` and `enforced_from` both start **immediately at publication time**!).
-4. Open **Versions** (`g l`) and **Publication** (`g p`) to browse the immutable `/pub/mobility/1.0.0/…` tree.
-
-</Tab>
-<Tab value="CLI / curl">
-
-```bash
-CANDIDATE=$(curl -k -s -X POST "$HUB/v1/namespaces/mobility/drafts/$DRAFT:propose" \
-  -H "Authorization: Bearer $STEWARD" | jq -r '.id | split("/")[-1]')
-
-# Optional: inspect the candidate's files and diff before approving
-curl -k -s "$HUB/v1/namespaces/mobility/candidates/$CANDIDATE" \
-  -H "Authorization: Bearer $STEWARD" | jq '{files: [.files[].path], diff}'
-
-# Approve 1.0.0 (initial release enters force immediately)
-curl -k -s -X POST "$HUB/v1/namespaces/mobility/candidates/$CANDIDATE:approve" \
-  -H "Authorization: Bearer $STEWARD" \
-  -H "Content-Type: application/json" -d '{}'
-
-# Verify /v1/namespaces/mobility/versions and public /pub/mobility redirect
-curl -k -s "$HUB/v1/namespaces/mobility/versions" | jq '.credentialSubject.versions'
-curl -k -i "$HUB/pub/mobility"
-```
-
-</Tab>
-</Tabs>
-
-<Callout type="info">
-Notice what makes **`1.0.0` (`initial`)** special: unlike `compatible` and `breaking` updates—which honor a propagation window—the very first version enters force **immediately (`new_content_from = enforced_from = P`)**. So as soon as your sidecar syncs, it becomes **Ready (`Active`)** right away!
-</Callout>
-
-</Steps>
-
----
-
-## Next Tutorial
-
-With `mobility` `1.0.0` published and cryptographically signed on the hub, head to **[Tutorial 3: Edge Validation Sidecar (`alexandria-client`)](./03-edge-validation-sidecar)** to synchronize GreenCity's proxy, inspect `/offer` rule scoping, and dry-run live DSP 2025-1 contract messages.
+The next exercise [applies the release at a participant's connector](/docs/tutorials/03-edge-validation-sidecar).

@@ -1,0 +1,3 @@
+$kind: request-group
+description: Requests that fail on purpose. Each response is a problem document with a catalog code.
+order: 8000

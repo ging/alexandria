@@ -1,117 +1,220 @@
 ---
-title: "alexandria.profiles/v1 Language & Compiler"
-description: Reference for authoring OdrlProfile and SpaceProfile YAML files, the five compilation phases, and compiling artifacts with alexandriac (specification 0.4).
+title: Profile language reference
+description: Every field of OdrlProfile and SpaceProfile with complete, compilable examples, the evolution rules between versions and the files the compiler generates.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+The profile language, `alexandria.profiles/v1`, describes a data space in two kinds of YAML document. An `OdrlProfile` defines the terms that policies in the space may use: actions, constraint operands, values and the rules that tie them together. A `SpaceProfile` describes the space itself: its release timing and which profiles, internal or external, govern which kind of document. The compiler, `alexandriac`, checks both and generates the vocabulary, JSON-LD context, JSON Schema, SHACL shapes and specification pages that other tools consume.
 
-# Profile Language (`alexandria.profiles/v1`) & `alexandriac` Compiler
+Every example on this page is a file in the repository, so you can compile it as you read. The [first tutorial](/docs/tutorials/01-first-profile-dsl) walks through a smaller profile step by step.
 
-A data space is built on a **stack of specifications** (ODRL, DCAT-AP, DSP, DCP). Each leaves extension points (**slots**), and the authority narrows them with **bindings**: which profile governs the slot, at which version, with which obligation (`mandatory`, `recommended`, `optional`) and at which validation **gate** (`policy_intake`, `dsp_message`, `catalog_entry`).
+## A bundle
 
-Authorities write that stack in YAML (`dsl: alexandria.profiles/v1`); **`alexandriac`**, or the Hub with `"compiler": "dsl"` (the default), compiles every validation artifact deterministically.
+A source file can hold several YAML documents separated by `---`. Each starts with `dsl: alexandria.profiles/v1` and a `kind`. The documents compiled together form a bundle: at most one `SpaceProfile` and the `OdrlProfile`s it uses. A bundle without a `SpaceProfile` compiles the profiles alone, which is useful while drafting, but the Hub only accepts bundles with one.
 
-<Callout type="info">
-The normative text is *Profile Language — Specification 0.4* (`docs/internal/spec/profile-language-0.4.md`). This page is a practical summary.
-</Callout>
-
----
-
-## 1. CLI Usage (`cmd/alexandriac`)
-
-```bash
-go build -o bin/alexandriac ./cmd/alexandriac
-
-# Validate (prints findings, exits 1 on errors)
-bin/alexandriac validate internal/dsl/testdata/colors.profile.yaml
-
-# Compile a profile on its own
-bin/alexandriac compile -o out internal/dsl/testdata/colors.profile.yaml
-
-# Compile a space bundle with vendored profiles, checked against the previous release
-bin/alexandriac compile -o out -vendor deploy/vendor -previous release-1.0.0.yaml -previous-lock out-1.0.0/space/space-lock.json release-2.0.0.yaml
-```
-
-- **`validate`** prints `<severity> <CODE> <doc>#<n>:<line> <json-pointer> <message>` and exits `1` on errors.
-- **`compile`** also writes the artifacts and `space/space-lock.json` (informative: resolved bindings and SHA-256 of every artifact; not part of a Hub package).
-- **`-previous <file.yaml>`** (repeatable) gives the sources of the previous release to the `evolution` phase.
-- **`-previous-lock <space-lock.json>`** gives the previous artifact digests, so a vendored copy changed under the same version is rejected (`VENDORED_CONTENT_CHANGED`).
-- **`-vendor <dir>`** is the vendor directory: `<slot>/<version>/vendor.json` plus the files it lists.
-
----
-
-## 2. Document Kinds
-
-### `kind: OdrlProfile`
+The YAML is restricted to what JSON can express. Anchors, aliases, custom tags and duplicate keys are rejected with the code `YAML`. Language maps such as `title` and `label` need an `en` entry and may add others. Flow-style maps like `{ en: Some text }` are convenient for short strings, but a comma inside the text splits the map, so write longer strings in block style:
 
 ```yaml
+definition:
+  en: Minimum time window, in minutes, over which occupancy is averaged.
+```
+
+Versions follow semantic versioning with a major version of at least 1. Pre-release and build identifiers are allowed.
+
+## A complete ODRL profile
+
+This profile lets a city share parking occupancy with apps. It shows every common feature: adopted ODRL terms, created actions and operands, signatures with literal values, IRI values and a concept scheme, and closed lists. It is the first document of [`examples/parking/profile.yaml`](https://github.com/ging/alexandria/blob/main/examples/parking/profile.yaml).
+
+```yaml title="examples/parking/profile.yaml (first document)"
 dsl: alexandria.profiles/v1
 kind: OdrlProfile
-
 profile:
-  id: https://example.com/odrl/profile/colors
-  version: 1.0.0                # ≥ 1.0.0; may be omitted inside a space bundle (inherits space.version)
-  title: { en: Color Labels ODRL Profile }
-  publisher: GING-DIT, Universidad Politécnica de Madrid
+  id: https://parking.example/odrl/profile/parking
+  version: 1.0.0
+  title:
+    en: City Parking Policy Profile
+    es: Perfil de políticas de aparcamiento urbano
+  description:
+    en: Terms for sharing on-street parking occupancy between the city and mobility apps.
+  publisher: City Parking Office
   license: https://creativecommons.org/licenses/by/4.0/
-  base_url: https://example.com/odrl/profile/colors
-  # term_prefix: col            # required when namespaces declares more than one prefix
-
+  base_url: https://parking.example/odrl/profile/parking
 namespaces:
-  col: https://example.com/ns/colors#
-
+  pk: https://parking.example/ns/
 adopted:
+  actions:
+    - odrl:read
+    - odrl:aggregate
   left_operands:
     - term: odrl:dateTime
-      signature: { datatype: xsd:dateTime, operators: [eq, lt, lteq, gt, gteq] }
-
+      signature:
+        datatype: xsd:dateTime
+        operators: [lt, lteq, gt, gteq]
+    - term: odrl:purpose
+      signature:
+        value_kind: iri
+        values: [pk:navigation, pk:urbanPlanning]
+        operators: [eq, isAnyOf]
 terms:
-  - id: putColor
+  - id: publishOccupancy
     kind: action
-    included_in: odrl:use
-    label: { en: Put color }
-    definition: { en: To assign a colour label to the Asset. }
-
-  - id: color
+    included_in: odrl:distribute
+    label: { en: Publish occupancy }
+    definition: { en: Show live occupancy of parking zones to end users of an app. }
+  - id: zone
     kind: left_operand
-    label: { en: Color }
-    definition: { en: The colour label assigned by the action. }
+    label: { en: Parking zone }
+    definition: { en: Area of the city the data refers to. }
     signature:
       value_kind: iri
-      scheme: col:Primary        # expands to the right operands that declare in_scheme col:Primary
-      operators: [eq, neq]
-
-  - id: red
+      scheme: pk:zones
+      operators: [eq, isAnyOf, isNoneOf]
+  - id: aggregationMinutes
+    kind: left_operand
+    label: { en: Aggregation window }
+    definition:
+      en: Minimum time window, in minutes, over which occupancy is averaged.
+    note: { en: Larger windows make it harder to follow individual vehicles. }
+    signature:
+      datatype: xsd:integer
+      operators: [gteq, gt]
+  - id: centro
     kind: right_operand
-    label: { en: Red }
-    definition: { en: The colour red. }
-    in_scheme: [col:Primary]
-
+    label: { en: City centre }
+    definition: { en: The regulated parking area inside the ring road. }
+    in_scheme: [pk:zones]
+  - id: ensanche
+    kind: right_operand
+    label: { en: Ensanche }
+    definition: { en: The regulated parking area of the Ensanche district. }
+    in_scheme: [pk:zones]
+  - id: navigation
+    kind: right_operand
+    label: { en: Navigation }
+    definition: { en: Guiding a driver to a free parking space. }
+  - id: urbanPlanning
+    kind: right_operand
+    label: { en: Urban planning }
+    definition: { en: Studying parking demand to plan the city. }
 rules:
   actions: closed
+  left_operands: closed
 ```
 
-### `kind: SpaceProfile`
+A policy written against this profile looks like the following offer. It allows an app to publish occupancy for two zones, averaged over at least 15 minutes, for navigation. Both the generated JSON Schema and the SHACL shapes accept it.
 
-```yaml
+```json title="examples/parking/offer.json"
+{
+  "@type": "Offer",
+  "@id": "urn:uuid:5b1e8c1a-2f0d-4a51-9d3e-0c7b6a4f2e19",
+  "profile": "https://parking.example/odrl/profile/parking",
+  "target": "https://parking.example/datasets/occupancy",
+  "permission": [
+    {
+      "action": "publishOccupancy",
+      "constraint": [
+        { "leftOperand": "zone", "operator": "isAnyOf", "rightOperand": [{ "@id": "pk:centro" }, { "@id": "pk:ensanche" }] },
+        { "leftOperand": "aggregationMinutes", "operator": "gteq", "rightOperand": 15 },
+        { "leftOperand": "purpose", "operator": "eq", "rightOperand": { "@id": "pk:navigation" } }
+      ]
+    }
+  ]
+}
+```
+
+### The `profile` block
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | The profile's IRI. Policies declare it in their `profile` field. Its last path segment, here `parking`, is the profile token used in output paths. It must not equal a declared namespace. |
+| `version` | in a standalone profile | Semantic version, at least `1.0.0`. Inside a bundle with a `SpaceProfile` it can be omitted and then equals `space.version`. |
+| `title`, `description` | `title` | Language maps. |
+| `publisher` | yes | Text naming who maintains the profile. |
+| `license` | yes | IRI of the license. |
+| `base_url` | yes | Where the generated files are meant to live. The context is expected at `{base_url}/context.jsonld` and the schema's `$id` is `{base_url}/{version}/schema.json`. |
+| `term_prefix` | with several namespaces | The prefix in `namespaces` that holds the profile's own terms. With a single prefix it is that prefix. |
+
+`namespaces` maps prefixes to IRIs. The term `zone` above becomes `https://parking.example/ns/zone`. The prefixes `odrl`, `xsd`, `rdf`, `rdfs`, `owl`, `skos`, `dct`, `sig` and `alx` are reserved and already known.
+
+### Adopted terms
+
+`adopted` lists terms the profile takes from ODRL 2.2 or from another profile in the same bundle instead of defining them. The categories are `actions`, `left_operands`, `operators`, `right_operands`, `party_functions` and `asset_relations`. An adopted left operand can carry a signature, as `odrl:dateTime` and `odrl:purpose` do above. Adopting a term that does not exist fails with `ADOPTED_UNKNOWN`. Adopting it under the wrong category fails with `ADOPTED_KIND_MISMATCH`.
+
+### Created terms
+
+Each entry in `terms` creates a term whose IRI is the term prefix followed by `id`.
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | Local name, unique in the profile. |
+| `kind` | yes | `action`, `left_operand`, `right_operand`, `operator`, `party_function`, `asset_relation`, `conflict_term`, `logical_operand`, `rule_subclass`, `policy_subclass` or `constraint_subclass`. |
+| `label`, `definition` | yes | Language maps. |
+| `note` | no | Language map for usage notes. |
+| `included_in` | for actions | The broader action that includes this one, such as `odrl:use`. Without it the compiler warns with `ACTION_INCLUDED_IN_MISSING`. |
+| `subclass_of` | for subclass kinds | The class it refines. |
+| `in_scheme` | for right operands | Concept schemes the value belongs to. A signature can then accept every member of a scheme. |
+| `signature` | for left operands | What a constraint on this operand may look like. |
+| `status` | no | `active` (the default), `deprecated` or `retired`. |
+| `replaced_by` | no | The term that replaces a deprecated or retired one. Without it the compiler warns with `TERM_NO_REPLACEMENT`. |
+
+`included_in` and `subclass_of` define what a term means. Once released, they cannot change: a new meaning needs a new term.
+
+`rules.actions` and `rules.left_operands` control whether policies may use terms outside the profile. `closed` admits only the profile's created and adopted terms, plus the core actions `odrl:use` and `odrl:transfer`. `open` admits anything.
+
+### Signatures
+
+A signature restricts the constraints that use a left operand. The compiler turns each signature into a condition in the JSON Schema and a shape in SHACL.
+
+| Field | Meaning |
+| --- | --- |
+| `operators` | Required. The operators allowed with this operand. |
+| `datatype` | An `xsd:` datatype for literal values. It implies `value_kind: literal`. |
+| `value_kind` | `literal` or `iri`. |
+| `values` | An enumeration. CURIEs or IRIs make an IRI enumeration, as `odrl:purpose` above. With `datatype` or `value_kind: literal` it is a list of literals. |
+| `scheme` | IRI values by membership: every non-retired right operand of the profile that lists this scheme in `in_scheme`. `zone` above accepts `pk:centro` and `pk:ensanche`. A scheme with no members fails with `SCHEME_EMPTY`. |
+| `allow_reference` | Allows `rightOperandReference` instead of a literal `rightOperand`. |
+
+Some operators only make sense for certain values, and the compiler checks the combination.
+
+| Operators | Requirement |
+| --- | --- |
+| `lt`, `lteq`, `gt`, `gteq` | An ordered datatype: `xsd:integer`, `xsd:decimal`, `xsd:double`, `xsd:float`, `xsd:date`, `xsd:dateTime` or `xsd:time`. `xsd:duration` is only partially ordered and gives a warning. |
+| `isA`, `hasPart`, `isPartOf` | `value_kind: iri`. |
+| `isAnyOf`, `isAllOf`, `isNoneOf` | The right operand may be a list. |
+
+A schemes-based signature is the right choice when the list of values will grow: adding a new zone is a new right operand with `in_scheme: [pk:zones]`, a compatible change, and the signature picks it up without editing.
+
+## A complete space profile
+
+The second document of the same file describes the parking data space. It sets every lifecycle parameter explicitly and binds two profiles: the parking profile above and the Dataspace Protocol.
+
+```yaml title="examples/parking/profile.yaml (second document)"
 dsl: alexandria.profiles/v1
 kind: SpaceProfile
-
 space:
-  id: https://example.com/spaces/demo   # fixed by the first release of the namespace
+  id: https://parking.example/spaces/parking
   version: 1.0.0
-  title: { en: Demo Data Space }
-  operator: https://example.com/party/demo-authority
-  base_url: https://hub.example.com/pub/demo   # on the Hub origin it must be {hub}/pub/{ns}
-
+  title: { en: City Parking Data Space }
+  description: { en: Parking occupancy shared by the city with navigation and planning apps. }
+  operator: https://parking.example/party/city
+  base_url: https://parking.example/spaces/parking
 lifecycle:
-  grace_window: P30D
-  degraded: { policy_intake: continue, dsp_message: continue, catalog_entry: continue }
-
+  freshness:
+    ttl: PT24H
+    max_staleness: P7D
+  propagation_window: P2D
+  min_grace_window: P7D
+  grace_window: P60D
+  sync_interval: PT6H
+  clock_skew: PT5S
+  lease_margin: PT10S
+  max_concurrent_versions: 3
+  degraded:
+    policy_intake: reject
+    dsp_message: continue
 bindings:
   - slot: odrl
-    profile: https://example.com/odrl/profile/colors
-    source: internal             # no version range: the bundle holds exactly one release
+    profile: https://parking.example/odrl/profile/parking
+    source: internal
     obligation: mandatory
     conformance:
       - { role: json-schema, applies_to: policy_intake }
@@ -125,33 +228,235 @@ bindings:
       - { role: json-schema, applies_to: dsp_message }
 ```
 
+Compile the whole file:
+
+```bash
+./bin/alexandriac compile -vendor deploy/vendor -o /tmp/parking examples/parking/profile.yaml
+```
+
+### The `space` block
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | Stable IRI of the space. It cannot change between releases (`SPACE_ID_CHANGED`). |
+| `version` | yes | The version of the release, at least `1.0.0`. |
+| `title`, `description` | `title` | Language maps. |
+| `operator` | yes | IRI of the party that governs the space. |
+| `base_url` | yes | Base of the space's links: `{base_url}/{version}/{path}`. |
+
+### Lifecycle
+
+`lifecycle` sets the timing of releases. Any parameter you omit takes the Hub's default. The parking space allows 60 days to migrate after a breaking change, keeps at most three versions in force, and rejects policies while its listing is expired instead of checking them against stale rules.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `freshness.ttl` | `PT24H` | How long a signed version listing stays valid. |
+| `freshness.max_staleness` | `P7D` | How long a client may keep working with an expired listing before failing closed. Must exceed `ttl`. |
+| `propagation_window` | `P2D` | Time between publication and the date a new version applies, so every client can download it first. Must be at least `ttl + lease_margin + 2 × clock_skew`. |
+| `min_grace_window` | `P7D` | The shortest grace window a steward may set on approval. Must be at least `propagation_window`. |
+| `grace_window` | `P30D` | How long the previous version keeps accepting new content after a breaking release. |
+| `sync_interval` | `PT6H` | Longest time between synchronizations. At most half of `ttl`. |
+| `clock_skew` | `PT5S` | Clock difference tolerated between participants. Must be positive. |
+| `lease_margin` | `PT10S` | Margin around every date boundary. At least `clock_skew`. |
+| `max_concurrent_versions` | `4` | Most versions in force at once. At least 2. |
+| `degraded` | `{}` | Per gate, `continue` or `reject` while the listing is expired. |
+
+Each invariant has its own error code, from `LIFECYCLE_STALENESS_LT_TTL` to `LIFECYCLE_MAX_VERSIONS`, so a wrong value is named precisely. The [Hub reference](/docs/vhub/server#when-does-a-release-take-effect) explains how these values turn into the dates of a release.
+
+### Bindings
+
+A data space uses several specifications: ODRL for policies, DCAT for catalogs, the Dataspace Protocol (DSP) for messages. Each leaves choices open, and each choice is a slot. A binding fills one slot with a profile and says which documents it governs.
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `slot` | yes | `odrl`, `dcat`, `dsp` or `dcp`. One binding per slot. |
+| `profile` | yes | IRI of the bound profile. |
+| `source` | yes | `internal`, an `OdrlProfile` in the same bundle (slot `odrl` only), or `vendored`, a pinned local copy of an external specification. |
+| `version` | for `vendored` | `internal`: omitted, or exactly the bundle's profile version as `=1.0.0`. `vendored`: the vendored version, as `=2025-1`. |
+| `obligation` | yes | `mandatory` (a message must pass), `recommended` (problems are reported but do not block) or `optional` (not checked). |
+| `conformance` | for `mandatory` | List of `{role, applies_to}`. `role` is `json-schema` or `shacl`. `applies_to` is a gate. |
+| `via` | no | For vendored profiles, the intermediate profiles of their `isProfileOf` chain. |
+
+A gate is a kind of document a participant checks.
+
+| Gate | What it checks |
+| --- | --- |
+| `dsp_message` | The whole Dataspace Protocol message, its envelope. |
+| `policy_intake` | The ODRL policy inside a negotiation message, such as the `offer` of a contract request or the `agreement` of an agreement message. |
+| `catalog_entry` | A catalog or dataset description returned by a connector. |
+
+### Vendored profiles
+
+A vendored binding resolves against the vendor directory passed with `-vendor`. Each specification lives in `<slot>/<version>/`, with a `vendor.json` that lists its files. This is the copy of the Dataspace Protocol shipped in `deploy/vendor/dsp/2025-1/`:
+
+```json title="deploy/vendor/dsp/2025-1/vendor.json"
+{
+  "profile": "https://w3id.org/dspace/2025/1",
+  "version": "2025-1",
+  "artifacts": [
+    { "path": "dsp-messages.schema.json", "role": "json-schema", "media_type": "application/schema+json" },
+    { "path": "context.jsonld", "role": "context", "media_type": "application/ld+json",
+      "url": "https://w3id.org/dspace/2025/1/context.jsonld" }
+  ]
+}
+```
+
+`profile` must equal the binding's `profile`. `url` tells clients which public context URL this file stands in for, so a message that refers to the official DSP context is expanded with the pinned copy and never downloaded. Vendored SHACL shapes must use SHACL Core only. Once released, a vendored version is pinned by content: the same version with different bytes is `VENDORED_CONTENT_CHANGED`.
+
+## Several profiles in one bundle
+
+A space can split its terms across profiles, for example shared terms in a core profile and service-specific ones in another. Only one profile fills the `odrl` slot, and it adopts the terms it needs from the others. This is [`examples/transport/bundle.yaml`](https://github.com/ging/alexandria/blob/main/examples/transport/bundle.yaml):
+
+```yaml title="examples/transport/bundle.yaml"
+dsl: alexandria.profiles/v1
+kind: OdrlProfile
+profile:
+  id: https://transport.example/odrl/profile/core
+  title: { en: Regional Transport Core Terms }
+  publisher: Regional Transport Consortium
+  license: https://creativecommons.org/licenses/by/4.0/
+  base_url: https://transport.example/odrl/profile/core
+namespaces:
+  core: https://transport.example/ns/core/
+terms:
+  - id: carrier
+    kind: left_operand
+    label: { en: Carrier }
+    definition: { en: The company that runs the service the data describes. }
+    signature:
+      datatype: xsd:string
+      operators: [eq, isAnyOf]
 ---
-
-## 3. Generated Artifacts
-
-| Artifact path | Package role | Content |
-|:---|:---|:---|
-| `profiles/odrl/<token>/<ver>/vocab.ttl` | `other` | OWL/SKOS ontology, collections, terms, `skos:inScheme`, reified signatures |
-| `profiles/odrl/<token>/<ver>/context.jsonld` | `context` (with `url`) | One alias per term except right operands |
-| `profiles/odrl/<token>/<ver>/shapes.ttl` | `shacl` | SHACL Core shapes: declared profile, closed lists, deprecation warnings, one shape per signature |
-| `profiles/odrl/<token>/<ver>/schema.json` | `json-schema` | Self-contained Draft 2020-12 schema over the compact `Offer`/`Agreement` |
-| `profiles/odrl/<token>/<ver>/prof.ttl`, `spec.html` | `other` | PROF manifest (versioned links) and readable specification |
-| `space/prof.ttl`, `space/spec.html`, `space/shacl-union.ttl` | `other` | Space PROF manifest, bindings table, SHACL of mandatory bindings by gate |
-
-On a Hub, a profile whose `base_url` is on the Hub origin must use `{hub}/pub/{ns}/profiles/odrl/{token}`; the Hub then serves `…/{token}/context.jsonld` (303 to the version in force) and `…/{token}/{profileVersion}/{file}`.
-
+dsl: alexandria.profiles/v1
+kind: OdrlProfile
+profile:
+  id: https://transport.example/odrl/profile/bus
+  title: { en: Bus Data Policy Profile }
+  publisher: Regional Transport Consortium
+  license: https://creativecommons.org/licenses/by/4.0/
+  base_url: https://transport.example/odrl/profile/bus
+  term_prefix: bus
+namespaces:
+  bus: https://transport.example/ns/bus/
+  core: https://transport.example/ns/core/
+adopted:
+  actions:
+    - odrl:read
+  left_operands:
+    - term: core:carrier
+terms:
+  - id: line
+    kind: left_operand
+    label: { en: Bus line }
+    definition: { en: Identifier of the bus line as printed on the vehicle. }
+    signature:
+      datatype: xsd:string
+      operators: [eq, isAnyOf]
+rules:
+  actions: closed
 ---
+dsl: alexandria.profiles/v1
+kind: SpaceProfile
+space:
+  id: https://transport.example/spaces/regional
+  version: 1.0.0
+  title: { en: Regional Transport Data Space }
+  operator: https://transport.example/party/consortium
+  base_url: https://transport.example/spaces/regional
+bindings:
+  - slot: odrl
+    profile: https://transport.example/odrl/profile/bus
+    source: internal
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: policy_intake }
+      - { role: shacl, applies_to: policy_intake }
+```
 
-## 4. Compilation Phases
+Neither profile states a version, so both take `space.version`. The bus profile declares two namespaces, so it names its own with `term_prefix: bus`. The compiler emits files for the bound bus profile. `core:carrier` appears in them as an adopted term with its signature, and its full definition stays in the core profile's source inside the release. A profile in the bundle that is neither bound nor adopted from fails with `PROFILE_UNBOUND`.
 
-A phase runs only if the previous ones produced no error.
+Choose term names that do not clash with the property names of an ODRL policy, such as `action`, `target`, `constraint` or `operator`. The generated context gives each term a short alias, and a term called `operator` would redefine the `operator` key of every constraint.
 
-| Phase | Checks | Example codes |
-|:---|:---|:---|
-| `syntax` | YAML restricted to the JSON model; normative schema (removed fields, major version 0) | `YAML`, `SCHEMA` |
-| `structure` | Ids, prefixes, `term_prefix`, signature table, one binding per slot, gates of mandatory bindings, `via`, lifecycle invariants | `TERM_DUP_ID`, `TERM_PREFIX_REQUIRED`, `SIG_OPERATOR_TYPE`, `MANDATORY_UNVERIFIABLE`, `LIFECYCLE_*` |
-| `resolution` | Adopted terms, bindings (internal: exact bundle release; vendored: vendor directory), roles, unbound profiles, scheme members | `ADOPTED_UNKNOWN`, `BINDING_VERSION_MISMATCH`, `PROFILE_UNBOUND`, `SCHEME_EMPTY` |
-| `evolution` | Version bump, stable namespace and `space.id`, deprecation before retirement, no change of meaning, vendored content pinned | `VERSION_BUMP_TOO_LOW`, `TERM_MEANING_CHANGED`, `SPACE_ID_CHANGED`, `VENDORED_CONTENT_CHANGED` |
-| `artifacts` | JSON, schemas, offline contexts, Turtle parsing, SHACL Core only, JSON Schema ↔ SHACL parity, completeness | `OUTPUT_INVALID`, `SHACL_UNSUPPORTED_FEATURE`, `PARITY_MISMATCH` |
+## Read a finding
 
-The closed catalog is `spec/catalogs/language-codes.tsv`; `conformance/corpus/language/` holds one minimal failing input per code.
+The compiler runs five phases in order and stops after the first phase that produces an error, because later phases depend on earlier ones. Warnings never stop it.
+
+| Phase | Question it answers | Example code |
+| --- | --- | --- |
+| `syntax` | Does the input parse and match the language schema? | `SCHEMA` |
+| `structure` | Are names unique, signatures consistent and lifecycle values coherent? | `SIG_OPERATOR_TYPE` |
+| `resolution` | Can every adopted term, binding and required file be found? | `BINDING_UNRESOLVED` |
+| `evolution` | Compared with the previous release, are meanings preserved and is the version bump large enough? | `VERSION_BUMP_TOO_LOW` |
+| `artifacts` | Do the outputs parse, and do the JSON Schema and the SHACL shapes agree on generated examples? | `PARITY_MISMATCH` |
+
+A finding is one line with its severity, phase, code, file, document number and line, JSON Pointer and explanation. This one comes from giving the mobility profile's `region` operand the operator `lt`, which needs an ordered datatype:
+
+```text
+error   structure  SIG_OPERATOR_TYPE                  bad.yaml#1:32 /terms/1/signature/operators/1 lt requires an ordered datatype, not "xsd:string"
+```
+
+The [error catalog](/docs/vhub/error-catalog#profile-language) explains every code. The Hub reports the same findings, with the same codes, when it validates a draft.
+
+## Change a released profile
+
+Pass the previous release's sources with `-previous` to turn on the evolution phase. The Hub does this automatically with the sources stored in the previous release.
+
+```bash
+./bin/alexandriac validate -vendor deploy/vendor \
+  -previous examples/mobility/profile.yaml examples/mobility/profile-2.0.0.yaml
+```
+
+The rule behind every check is the set of messages the profile accepts. A change that accepts more messages is MINOR, one that accepts fewer is MAJOR, a change of prose is PATCH, and a change of meaning is forbidden. The required bump is the largest among all changes in the release.
+
+| Change | Required |
+| --- | --- |
+| Title, description, labels, definitions, notes, `replaced_by` | PATCH |
+| Term created, or adopted term added | MINOR |
+| Term deprecated | MINOR |
+| Term retired, after an earlier release deprecated it | MAJOR |
+| Term retired without previous deprecation | error `TERM_RETIRED_WITHOUT_DEPRECATION` |
+| Term removed from the document | error `TERM_REMOVED` |
+| Adopted term removed, or a term's `kind` changed | MAJOR |
+| `included_in` or `subclass_of` changed | error `TERM_MEANING_CHANGED` |
+| Term namespace changed | error `NAMESPACE_CHANGED` |
+| Profile `license` changed | MINOR |
+| Profile `base_url` changed | MAJOR |
+| List closed / opened | MAJOR / MINOR |
+| Signature added / removed | MAJOR / MINOR |
+| Operator removed / added | MAJOR / MINOR |
+| Value or scheme member removed / added | MAJOR / MINOR |
+| Datatype or value kind changed | MAJOR |
+| References forbidden / allowed | MAJOR / MINOR |
+| Space `operator`, `base_url` or `lifecycle` changed | MINOR |
+| `space.id` changed | error `SPACE_ID_CHANGED` |
+| Mandatory binding added or removed | MAJOR |
+| Other binding added or removed | MINOR |
+| Profile of a slot changed | MAJOR |
+| Obligation raised to `mandatory` | MAJOR |
+| Obligation raised otherwise, or lowered | MINOR |
+| Gate added to a mandatory binding | MAJOR |
+| Gates otherwise changed | MINOR |
+| Vendored version moved | MAJOR |
+| Same vendored version with different bytes | error `VENDORED_CONTENT_CHANGED` |
+| Same version released with other content | error `PROFILE_VERSION_CHANGED` |
+
+When a release uses vendored profiles, the command line can also check that their bytes did not change: pass the previous compilation's `space/space-lock.json` with `-previous-lock`. The Hub does the same with the digests in the previous signed manifest.
+
+## Generated files
+
+Each bound profile produces six files under `profiles/odrl/<token>/<version>/`. The space produces three under `space/`, and vendored files are copied under `profiles/<slot>/vendored/<version>/`.
+
+| File | What it contains |
+| --- | --- |
+| `vocab.ttl` | The ontology: one SKOS collection per kind, every created term with its relations and status, concept schemes and signatures. Adopted terms are listed as members. |
+| `context.jsonld` | Prefixes and one alias per created and adopted term, except right operands. Its intended public URL is `{base_url}/context.jsonld`. |
+| `schema.json` | A self-contained JSON Schema (draft 2020-12) for a compact `Offer` or `Agreement`: declared profile, allowed actions, constraints and one condition per signature. |
+| `shapes.ttl` | SHACL Core shapes for the same rules over the RDF graph, plus warnings for deprecated terms. Every shape has a message. |
+| `prof.ttl` | A PROF description of the profile with one resource descriptor per file. |
+| `spec.html` | The human-readable specification. |
+| `space/prof.ttl` | A PROF description of the space and the profiles it binds. |
+| `space/shacl-union.ttl` | The shapes of every mandatory binding, grouped by gate, for external validators. |
+| `space/spec.html` | The table of bindings. |
+| `space/space-lock.json` | Written by the command line only: the resolved bindings and the SHA-256 of every file. It is not part of a Hub release. |
+
+The output is deterministic: the same sources always produce the same bytes. The [language specification](https://github.com/ging/alexandria/blob/main/docs/internal/spec/profile-language-0.4.md) is the normative text behind this page.

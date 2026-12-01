@@ -4,12 +4,13 @@
   "private": true,
   "packageManager": "pnpm@10.6.2",
   "scripts": {
-    "build": "next build",
-    "dev": "next dev",
+    "build": "node scripts/copy-openapi.mjs && next build",
+    "dev": "node scripts/copy-openapi.mjs && next dev",
     "start": "serve out",
     "types:check": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "beautiful-mermaid": "1.1.3",
     "cn": "^0.2.4",
     "fumadocs-core": "16.15.8",
     "fumadocs-mdx": "15.4.0",

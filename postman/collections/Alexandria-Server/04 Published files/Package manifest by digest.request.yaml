@@ -1,0 +1,15 @@
+$kind: http-request
+method: GET
+url: '{{hubUrl}}/pub/packages/{{manifestSegment}}/manifest.json'
+order: 6000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      const files = pm.response.json().credentialSubject.files;
+      pm.expect(files).to.be.an('array');
+      // Digests are ni:///sha-256;<base64url>. The blob route takes the same digest in hex.
+      pm.collectionVariables.set('blobHex', Array.from(atob(files[0].digest.split(';')[1].replace(/-/g, '+').replace(/_/g, '/').padEnd(44, '=')), c => c.charCodeAt(0).toString(16).padStart(2, '0')).join(''));
+    });

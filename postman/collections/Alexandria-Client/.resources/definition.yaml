@@ -1,13 +1,14 @@
 $kind: collection
-description: |-
-  Alexandria Vocabulary Hub — alexandria-client L7 DSP Proxy & Admin API (Specification v0.3.0 §4).
+description: |
+  alexandria-client admin API and DSP listeners for Vocabulary Hub 0.4, following the GreenCity Mobility tutorials.
 
-  Local setup:
-    1. Start fake-idp, fake-connector, and alexandria-server (with -clock-file var/clock), and approve version 1.0.0 in namespace demo.
-    2. Advance var/clock past 1.0.0 new_content_from (e.g. echo '2026-09-04T00:00:00Z' > var/clock, or '2026-10-10T12:00:00Z' during 1.0.0+2.0.0 coexistence).
-    3. Copy the hub DID printed by alexandria-server into config/client.yaml (did_config.hub_did).
-    4. ./bin/alexandria-client -config config/client.yaml -clock-file var/clock
-    5. Run Folder 01 (Admin & Observability), Folder 02 (Dynamic Rules & Explain), and Folder 03 (DSP Ingress & Agreements).
+  Start the client as in the third tutorial (https://ging.github.io/alexandria/docs/tutorials/03-edge-validation-sidecar/) after the Server collection has published 1.0.0:
+    ./bin/alexandria-client -config config/client.yaml -clock-file var/clock -namespace mobility -hub-did <issuer of the listing> -state-dir var/mobility-client
+  The admin listener has no authentication. Folders 03 and 04 ask you to move var/clock first.
 variables:
-  rulesEtag: '"1"'
-  fullRulesetJson: ""
+  rulesEtag: ''
+  providerPid: urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab
+  consumerPid: urn:uuid:32541fe6-c580-409e-85a8-8a9a32fbe833
+  agreementId: urn:uuid:7f3e2a10-5c4b-4d8e-9f61-2b0c8d4e1a77
+auth:
+  type: noauth

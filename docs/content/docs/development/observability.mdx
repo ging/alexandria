@@ -1,17 +1,13 @@
 ---
-title: Observability
-description: Structured logging, OpenTelemetry export and trace correlation, client events and metrics in Alexandria.
+title: Logs, events and metrics
+description: Read the structured logs, follow a request through a trace, and use client events and metrics to explain a decision.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+When a partner says an offer was rejected, three sources tell you why. The client's verdict event records which rule and versions decided. Its metrics show whether the problem is isolated or growing. The logs of both binaries show what happened around it, and a trace ties a client request to the connector call it produced.
 
-# Observability
+## Structured logs
 
----
-
-## 1. Structured Logs
-
-Every binary (`alexandria-server`, `alexandria-client`, `alexandriac`, `fake-idp`, `fake-connector`) logs through `internal/telemetry`. Records follow the OpenTelemetry Log Data Model:
+Every binary logs through `internal/telemetry` in the shape of the OpenTelemetry log data model. A Hub starting up writes a line like this one:
 
 ```json
 {
@@ -26,36 +22,26 @@ Every binary (`alexandria-server`, `alexandria-client`, `alexandriac`, `fake-idp
 }
 ```
 
-- `timestamp` comes from the injected clock, so logs are consistent with a file clock during replays.
-- HTTP access records add `http.request.method`, `url.path`, `http.response.status_code`, `duration_ms`, `trace_id` and `span_id`.
-- Failures carry the catalog code, so a log line can be matched to the [code catalog](../vhub/error-catalog).
-
-Inner layers log only through the standard `log/slog` and `internal/core/logx`; the telemetry package is wired at the composition root, which keeps the dependency rules intact.
+The timestamp comes from the injected clock, so during a replay with `-clock-file` the logs agree with the simulated time. HTTP access records add the method, path, status, duration and the trace and span identifiers. A failure carries its catalog code, which you can look up in the [error catalog](/docs/vhub/error-catalog).
 
 | Setting | Values |
-|:---|:---|
-| `observability.log_level` / `-log-level` | `debug`, `info`, `warn`, `error`, or `none` to silence. |
-| `observability.log_format` / `-log-format` | `auto` (text on a terminal, JSON otherwise), `json`, `text`. |
+| --- | --- |
+| `observability.log_level` or `-log-level` | `debug`, `info`, `warn`, `error`, or `none` to silence the process. |
+| `observability.log_format` or `-log-format` | `auto` (text on a terminal, JSON otherwise), `json` or `text`. |
 
----
+## Traces
 
-## 2. OpenTelemetry Export and Tracing
+Set `observability.otlp_endpoint`, or the standard `OTEL_EXPORTER_OTLP_ENDPOINT` variable, to send logs and traces to an OTLP/HTTP collector. `otlp_insecure`, `service_name` and `environment` refine the export.
 
-Set `observability.otlp_endpoint` (or the standard `OTEL_EXPORTER_OTLP_ENDPOINT` variable) to export logs and traces over OTLP/HTTP to a collector. `otlp_insecure`, `service_name` and `environment` refine the export.
+Each HTTP request opens a server span and continues the W3C `traceparent` it received. On the client proxy the trace context is read from the incoming request without changing the bytes that are forwarded to the connector, so tracing never alters a signed or hashed message.
 
-An HTTP middleware creates a server span per request and honours the W3C `traceparent` header. On the client proxy the trace context is read from the incoming request without modifying the forwarded bytes (`REQ-SYS-003`).
+## Hub events
 
----
+The Hub keeps an append-only event log of namespace changes, authoring, releases, revocations and listing issuance. An administrator reads all of it at `GET /v1/events` and a steward reads one namespace at `GET /v1/namespaces/{ns}/events`. The [Hub reference](/docs/vhub/server) describes the pagination parameters.
 
-## 3. Hub Events
+## Client events
 
-The hub's append-only event log is its audit trail: `GET /v1/events` for the admin and `GET /v1/namespaces/{ns}/events` for stewards. See the [server reference](../vhub/server).
-
----
-
-## 4. Client Events
-
-The client appends events to `events.sink` as JSON lines: `vhub.verdict`, `vhub.sync`, `vhub.state`, `vhub.agreement`, `vhub.audit`, `vhub.rules` and `vhub.gc`. A verdict event:
+The client writes each event as a JSON object to the sink configured in `events.sink`: a JSON Lines file, or an HTTP endpoint that receives one `POST` per event. The types are `vhub.verdict`, `vhub.sync`, `vhub.state`, `vhub.agreement`, `vhub.audit`, `vhub.rules` and `vhub.gc`. A verdict event is the most useful one when investigating a decision:
 
 ```json
 {
@@ -64,7 +50,6 @@ The client appends events to `events.sink` as JSON lines: `vhub.verdict`, `vhub.
   "listener": "dsp-ingress",
   "rule": "contract-request",
   "rules_revision": 1,
-  "message": "ContractRequestMessage",
   "gate": "policy_intake",
   "mode": "enforce",
   "state": "Transition",
@@ -73,24 +58,31 @@ The client appends events to `events.sink` as JSON lines: `vhub.verdict`, `vhub.
   "evaluated": ["2.0.0", "1.0.0"],
   "matched": "1.0.0",
   "sunset": "2026-11-02T10:00:00Z",
-  "codes": ["VERDICT_NOT_IN_HEAD"]
+  "codes": ["VERDICT_NOT_IN_HEAD"],
+  "findings": [
+    { "slot": "odrl", "source": "shacl", "severity": "Violation", "path": "odrl:action" }
+  ]
 }
 ```
 
-<Callout type="info">
-Rules in `observe` mode emit nothing. Use `shadow` to measure the effect of a rule before switching it to `enforce`.
-</Callout>
+Read it from the top. The rule `contract-request` at revision 1 handled the message. The client was in `Transition`, so two versions were in force. It evaluated `2.0.0` first, which failed on the action, then `1.0.0`, which accepted it. The result is a warning: the message was forwarded with a notice, and `sunset` says when `1.0.0` stops accepting new offers.
 
----
+With the lab running, the last decision is one command away:
 
-## 5. Client Metrics and Probes
+```bash
+tail -n 1 var/client/events.jsonl | jq '{rule, gate, classification, matched, codes}'
+```
 
-`GET /metrics` on the admin listener exposes OpenMetrics:
+A rule in `observe` mode emits no verdict event. Use `shadow` to measure what a rule would do before switching it to `enforce`.
+
+## Metrics and probes
+
+`GET /metrics` on the admin listener serves OpenMetrics.
 
 | Metric | Type | Meaning |
-|:---|:---|:---|
-| `vhub_classifications_total{rule,gate,version,result}` | counter | Gate classifications. |
-| `vhub_listing_age_seconds` | gauge | Age of the accepted listing. |
-| `vhub_request_latency_seconds` | summary | Latency of proxied requests (`_sum`, `_count`). |
+| --- | --- | --- |
+| `vhub_classifications_total{rule,gate,version,result}` | counter | Gate classifications. A rising `warning` count for an old version means partners still send offers that only it accepts. |
+| `vhub_listing_age_seconds` | gauge | Age of the accepted listing. If it approaches the listing TTL, synchronization is failing. |
+| `vhub_request_latency_seconds` | summary | Latency of proxied requests, as `_sum` and `_count`. |
 
-`GET /healthz` reports liveness and `GET /readyz` readiness (ready in `Active`, `Transition` and `Degraded`).
+`GET /healthz` answers `200` while the process runs. `GET /readyz` answers `200` in `Active`, `Transition` and `Degraded` and `503` otherwise, so an orchestrator stops sending traffic to a client that has no verified release or has failed closed.

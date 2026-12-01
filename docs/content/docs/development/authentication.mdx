@@ -1,78 +1,42 @@
 ---
-title: Authentication & Authorization
-description: How alexandria-server authenticates OAuth 2.0 access tokens (A1–A5), authorizes operations with the admin role and namespace stewards, and how the laboratory identity provider works.
+title: Authentication and authorization
+description: Obtain a lab token, understand the two Hub roles and configure an OpenID Connect provider.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+The Hub accepts OAuth 2.0 access tokens from trusted issuers. The issuer authenticates the user. The Hub checks the token and looks up what that user may do inside a particular namespace.
 
-# Authentication & Authorization
+## Make an authenticated request
 
-`alexandria-server` is an **OAuth 2.0 resource server**. It never issues tokens or handles passwords: it validates JWT access tokens (RFC 9068, type `at+jwt`) issued by the identity providers listed in its configuration.
-
-The client admin API is unauthenticated and relies on being bound to its own listener.
-
----
-
-## 1. Token Validation
-
-Checks run in order (`REQ-HUB-022`); the first failure answers `401`, `API_UNAUTHENTICATED` and `WWW-Authenticate: Bearer error="invalid_token"`.
-
-| Check | Rule |
-|:---:|:---|
-| **A1** | JWT of type `at+jwt`, signed with an allowed asymmetric algorithm. |
-| **A2** | Issuer listed in `auth.issuers`. |
-| **A3** | Signature verifies with a key of the issuer's JWKS, located through its discovery document. An unknown `kid` triggers one JWKS refresh. |
-| **A4** | Audience contains `auth.audience`. |
-| **A5** | Not expired and not used before `nbf`, within `clock_skew`. |
-
-The **principal** of a valid token is the pair `iss` + `sub`. It is **admin** when the claim named by `auth.admin_claim.claim` (default `roles`) contains `auth.admin_claim.value` (default `vhub-admin`).
-
-<Callout type="info">
-A request without `Authorization` is anonymous and may use public endpoints. A request with an invalid token is always rejected, even on a public endpoint.
-</Callout>
-
----
-
-## 2. Authorization
-
-| Operation | Rule |
-|:---|:---|
-| Public reads | Always allowed. |
-| Namespace creation, steward assignment and removal, hub-wide events | Admin only. |
-| Listing the stewards of a namespace | Admin or a steward of it. |
-| Everything else inside a namespace | A steward of that namespace. The admin role alone is not enough. |
-
-Missing token: `401`. Valid token without permission: `403`, `API_FORBIDDEN_ROLE`. Steward membership is read on every request, so assigning or removing a steward takes effect immediately (`REQ-HUB-023`).
-
-There is no four-eyes rule in this version: the steward who proposes a candidate may also approve it.
-
----
-
-## 3. Laboratory Identity Provider (`fake-idp`)
-
-`deploy/fake-idp` replaces a real provider in the laboratory (`DP-4`). The hub validates its tokens through the same JWKS path as any other issuer.
+In the [four-process lab](/docs/getting-started/quickstart), keep `fake-idp serve` running. From the same working directory, obtain an admin access token and use it to create a namespace on a fresh Hub.
 
 ```bash
-./bin/fake-idp serve                                   # http://127.0.0.1:9400
-./bin/fake-idp token --sub ana --admin --ttl 24h       # admin token
-./bin/fake-idp token --sub sergio --ttl 24h            # plain principal
+TOKEN=$(./bin/fake-idp token --sub ana --admin)
+curl --cacert var/tls/hub.crt -i https://127.0.0.1:8443/v1/namespaces \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"slug":"mobility"}'
 ```
 
-`serve` implements OIDC Discovery, the JWKS and an interactive Authorization Code flow with PKCE (a password-less subject picker, `/token` with rotating refresh tokens and `/logout`), which is what the [console](../vhub/console) uses to sign in. Flags: `--addr`, `--issuer`, `--key`, `--ttl`, `--clock-file`.
+A successful request returns `201 Created` and a `Location` header for the namespace. Repeating the request with the same slug returns `409 NS_EXISTS`. The token command and the running identity provider must use the same key file. By default they read `fake-idp.key` from the working directory. The lab issuer accepts a subject chosen by the caller and is intended for local use.
 
-`token` prints one access token. Flags: `--sub`, `--admin`, `--aud`, `--ttl`, `--clock-file`. Both subcommands must use the same `--key` file, which is created on first use.
+## Who can do what
 
-<Callout type="warn">
-`fake-idp` lets anyone become any subject. It only redirects to loopback addresses and is strictly a laboratory tool.
-</Callout>
+| Caller | Access |
+| --- | --- |
+| Anonymous participant | Read namespaces, vocabularies, released version records and listings. Download published files. |
+| Hub administrator | Create namespaces, assign and remove stewards, read steward lists and the Hub-wide event log. |
+| Steward of a namespace | Manage its vocabularies, drafts, candidates and releases, read its events and see its steward list. |
 
----
+An administrator who authors a release also needs a stewardship assignment for that namespace. Steward membership uses the exact issuer and subject pair (`iss`, `sub`) and is checked on each request. The steward who proposes a candidate may also approve it.
 
-## 4. Using a Real Provider
+The Edge Client has a separate admin API for local operations. It accepts requests without a token. The sample configuration binds it to loopback.
 
-1. Add the provider to `auth.issuers` (section layout: `auth_config.issuer`) and set the audience.
-2. Make the provider emit access tokens as JWTs with that audience.
-3. Map the admin role into the configured claim.
-4. Assign stewards by the `iss` and `sub` their tokens carry.
+## Diagnosing a rejected token
 
-Browser clients such as the console additionally need a public client registration with PKCE and, when the console is embedded in the hub, CORS for the hub origin.
+For a protected Hub route, a missing or invalid token produces `401 API_UNAUTHENTICATED`. A valid token with insufficient permissions produces `403 API_FORBIDDEN_ROLE`. Even a public `/v1` read will reject an invalid bearer token if the caller sends one.
+
+For a 401, check the token type (`at+jwt`), its asymmetric signature algorithm, issuer and audience. The Hub obtains verification keys from the issuer's discovery document and JWKS, refreshes the JWKS once for an unknown key identifier, and checks expiry and the optional `nbf` time with the configured clock tolerance. For a 403, check the admin claim or the principal's stewardship for the namespace in the URL.
+
+## Connect an identity provider
+
+Set `auth.issuers` and `auth.audience` on the Hub. Configure the provider to issue JWT access tokens with that audience and map the administrator role to the claim the Hub expects. The default is `roles` containing `vhub-admin`. The browser console uses Authorization Code with PKCE and needs a registered redirect URI and a permitted browser origin. The [Compose deployment](https://github.com/ging/alexandria/blob/main/deploy/docker/README.md) shows a working Keycloak setup.

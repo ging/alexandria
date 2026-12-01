@@ -1,86 +1,76 @@
 ---
-title: Quickstart
-description: Run the automated scenario in one command, or start the Alexandria lab yourself and walk through the GreenCity Mobility story.
+title: Run Alexandria locally
+description: Watch a release change over time with the built-in demo, then start the local lab used by the tutorials.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-import { Steps } from 'fumadocs-ui/components/steps';
+## Watch a release change over time
 
-# Quickstart
-
-Welcome! Whether you prefer exploring visually in the **Alexandria Console** or scripting everything from the terminal, you can have a complete Vocabulary Hub and edge validation sidecar running locally in about two minutes.
-
-Let's build the binaries first, then either launch the one-command demo or start the 4-process lab yourself.
-
----
-
-## Option A — One-Command Automated Replay
-
-From the repository root:
+From the repository root, run the built-in scenario. It needs Make and the Go version in `go.mod`.
 
 ```bash
 make demo
 ```
 
-This builds all five Go binaries into `bin/`, launches `fake-idp`, `alexandria-server`, `fake-connector`, and `alexandria-client` on free local ports with a simulated clock, and replays the full normative **Scenario F6** lifecycle (`1.0.0 initial` -> `2.0.0 breaking` -> grace window -> cutoff & agreement revocation) printing every verdict along the way.
+The demo starts a Hub, an Edge Client, an identity provider and a test connector. It publishes version `1.0.0` of a small profile, replaces it with a breaking `2.0.0`, then moves a shared clock forward to show how the same request is treated on different dates. Each line of the output is one observation: the date, the step, the HTTP status, a code and the `VHub-Verdict` header when there is one.
 
----
+Look for the rows labelled `m2 ex:access`. That request uses an action that only `1.0.0` allows. While both versions are in force, the client forwards it with `VERDICT_NOT_IN_HEAD`. After the cutoff of `1.0.0` it answers `400` with `VERDICT_VIOLATION`. The last line reports how many rows matched the expected table, and the demo stops its processes when it finishes. The [conformance guide](/docs/development/conformance#the-release-transition-scenario) explains every row.
 
-## Option B — Interactive Lab (Console + Terminal)
+## Start the lab used by the tutorials
 
-To click through the visual **Alexandria Console** (recommended while following the [Tutorials](../tutorials)) or drive the HTTP APIs yourself:
+The tutorials use a lab of four processes that you start yourself and keep running. Run every command from the repository root, and use one terminal per process.
 
-<Steps>
-
-### Build binaries with the embedded Console
-
-If you want `alexandria-server` and `alexandria-client` to serve the browser Console directly under `/ui/`, use `build-gui` (requires Node.js + pnpm):
+Build the binaries first. `make build-gui` also embeds the web Console, which lets you follow the tutorials in a browser. If you only want the terminal, `make build` is enough.
 
 ```bash
 make build-gui
 ```
 
-Or build only the Go binaries (`make build`) and run the standalone Console dev server in `gui/` (`make gui-dev` on `http://localhost:5273`) so both **Server** and **Client** workspaces live side by side in one tab.
-
-### Start the laboratory processes
-
-Open four terminals (or background them cleanly):
+All processes read the current time from a file, `var/clock`. That lets the fourth tutorial move time forward by weeks without waiting, and it makes every date you see match the dates printed in these pages. Create the file with the date the GreenCity story starts.
 
 ```bash
-# 1. Laboratory OIDC identity provider (http://127.0.0.1:9400)
-./bin/fake-idp serve
+mkdir -p var
+echo 2026-09-01T09:00:00Z > var/clock
+```
 
-# 2. Vocabulary Hub server (https://127.0.0.1:8443)
-./bin/alexandria-server -config config/server.yaml
+Start the identity provider in the first terminal. It signs the access tokens used by Ana and Sergio in the tutorials.
 
-# 3. Upstream DSP connector (http://127.0.0.1:8282)
+```bash
+./bin/fake-idp serve -clock-file var/clock
+```
+
+Start the Hub in a second terminal. On its first run it creates a signing key in `var/hub/` and a self-signed TLS certificate in `var/tls/`, and stores its data in a SQLite file under `var/hub/`.
+
+```bash
+./bin/alexandria-server -config config/server.yaml -clock-file var/clock
+```
+
+Start the test connector in a third terminal. It answers every Dataspace Protocol request it receives with a small acknowledgement, which is all the tutorials need from a connector.
+
+```bash
 ./bin/fake-connector -listen 127.0.0.1:8282
 ```
 
-Notice on first boot `alexandria-server` generates a laboratory signing key, derives its **Hub DID** (`did:key:...`), and prints a self-signed certificate under `var/tls/hub.crt`. Copy that **Hub DID** (you can grab it with one click from the Console sidebar or `/v1/namespaces/{ns}/versions`), put it in `config/client.yaml` under `did_config.hub_did`, and start the edge sidecar:
+From a fourth terminal, check that the Hub answers. A fresh Hub has no namespaces yet, so it returns an empty `@graph`.
 
 ```bash
-# 4. Edge validation proxy (ingress :9080, egress :9081, admin :9090)
-./bin/alexandria-client -config config/client.yaml
+curl --cacert var/tls/hub.crt https://127.0.0.1:8443/v1/namespaces
 ```
 
-### Open the Console and follow the GreenCity Mobility story
+```json
+{"@context":"https://127.0.0.1:8443/pub/_vhub/v1/context.jsonld","@graph":[]}
+```
 
-- If using the embedded Console:
-  - Hub workspace: `https://127.0.0.1:8443/ui/` (accept the local lab TLS warning)
-  - Client workspace: `http://127.0.0.1:9090/ui/`
-- If using `make gui-dev`: open `http://localhost:5273/` to switch seamlessly between **Server** and **Client** with `g w`.
+If you built with the Console, open `https://127.0.0.1:8443/ui/`. Your browser will warn about the lab certificate. The Edge Client, the fourth process, joins in the [third tutorial](/docs/tutorials/03-edge-validation-sidecar), once there is a release for it to follow. Continue with [the first tutorial](/docs/tutorials/01-first-profile-dsl).
 
-<Callout type="info">
-To sign in quickly during local labs, open the **Identity** menu at the top right, choose **Sign in with OIDC**, and use the one-click `fake-idp` presets (`ana · admin` or `sergio · steward`).
-</Callout>
+To start again from scratch, stop the processes and delete `var/` and `fake-idp.key`.
 
-</Steps>
+## Run with PostgreSQL and Keycloak
 
----
+The container recipes use the published Alexandria images. Docker Compose places Caddy in front of the Hub and Keycloak. The local Kubernetes recipe uses kind and an ingress controller. Both use PostgreSQL. Their base deployments run the Hub, and their demo variants add an Edge Client and the test connector.
 
-## Where to Next?
+| Environment | Start the Hub stack | Include client and connector |
+| --- | --- | --- |
+| Docker Compose | `make docker-up` | `make docker-up-demo` |
+| Local Kubernetes | `make k8s-up` | `make k8s-up-demo` |
 
-Ready to follow one cohesive end-to-end story—**GreenCity Mobility (`mobility`)**—from YAML authoring to live DSP contract validation and zero-downtime breaking upgrades?
-
-Start with **[Tutorial 1: Authoring Your First Profile (`alexandriac`)](../tutorials/01-first-profile-dsl)**.
+Choose one environment at a time because they share local ports. Follow the [Compose instructions](https://github.com/ging/alexandria/blob/main/deploy/docker/README.md) or the [Kubernetes instructions](https://github.com/ging/alexandria/blob/main/deploy/k8s/README.md) for certificates, sign-in details, local image builds and shutdown.

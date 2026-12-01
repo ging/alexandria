@@ -1,57 +1,27 @@
-# Interactive Jupyter Notebook Tutorials — Alexandria (`alexandria-server`, `alexandria-client`, `alexandriac`)
+# Alexandria notebooks
 
-This directory contains **5 incremental Jupyter Notebooks** (`.ipynb`) that walk end to end through all flows of **Alexandria** (`alexandria-server`, `alexandria-client`, and `alexandriac`) by sending **real HTTP requests** against the locally compiled Go binaries.
+Each notebook starts a local lab and sends requests to the Alexandria binaries. You can read the saved outputs on GitHub or run the cells yourself. The Spanish manual [*Alexandria en la práctica*](manual/alexandria-en-la-practica.pdf) follows a separate energy example with [its own profiles, rules and messages](manual/examples/).
 
-Every notebook comes with **pre-captured execution outputs** (`stdout`, interactive HTML widgets, HTTP status codes, `VHub-Verdict` headers, JCS + Ed25519 signed manifests, and JSONL events), so you can browse them directly or re-run them cell by cell.
+From the repository root, start JupyterLab with:
 
----
-
-## Incremental Notebook Series
-
-| # | Notebook | Flows & HTTP Requests Covered |
-| :- | :--- | :--- |
-| **01** | [`01_dsl_and_alexandriac_compiler.ipynb`](./01_dsl_and_alexandriac_compiler.ipynb) | Declarative **`alexandria.profiles/v1`** profile language 0.4 (`OdrlProfile` and `SpaceProfile`), validation through the five compiler phases (`syntax`, `structure`, `resolution`, `evolution`, `artifacts`), deterministic compilation of all artifacts with `bin/alexandriac`, and term evolution (`1.0.0 active -> 1.1.0 deprecated -> 2.0.0 retired`). |
-| **02** | [`02_alexandria_server_governance_and_pub.ipynb`](./02_alexandria_server_governance_and_pub.ipynb) | Governance API (`/v1/*`) and Immutable Distribution (`/pub/*`) on **`alexandria-server`**: `GET /.well-known/did.json` identity, Bearer authentication and role matrix (`401`/`403`), drafts (`POST/PUT /v1/drafts`) with `ETag`/`If-Match` (`428`/`412`), candidate proposal (`:propose`), signed release approval (`:approve`), `GET /v1/versions` listing, `303 See Other` redirect on `/pub/demo`, and `GET /v1/events` audit log. |
-| **03** | [`03_alexandria_client_sync_and_dsp_proxy.ipynb`](./03_alexandria_client_sync_and_dsp_proxy.ipynb) | Sidecar **`alexandria-client`**: verified synchronization (`sync.*` and `package.*` checks), Admin API (`GET /status`, `GET /versions`, `GET /metrics`), L7 hot-path validation of DSP messages (`ContractRequestMessage`, `ContractOfferMessage`), comparison of `enforce`, `shadow`, and `observe` modes, SHACL Core shapes on the offline-expanded message, blocking external `@context` URIs (`CONTEXT_NOT_IN_PACKAGE`), and `vhub.verdict` event emission. |
-| **04** | [`04_f6_lifecycle_transitions_agreements_and_revocation.ipynb`](./04_f6_lifecycle_transitions_agreements_and_revocation.ipynb) | **The specification's Worked Example (F6)** with deterministic time travel (`clock_file`) from September to November 2026: `1.0.0 -> 2.0.0` transition, propagation window (`Announced`), grace window (`Transition`) with RFC 9651 `VHub-Verdict: warning;...;sunset=@1793613600`, `urn:uuid:A1` agreement capture on `dsp-egress`, `lease_margin`, agreement continuity after retirement (`Retired`), and transfer blocking after revocation (`AGREEMENT_REVOCATION_SCHEDULED` -> `AGREEMENT_VERSION_REVOKED`). |
-| **05** | [`05_resilience_security_and_negative_cases.ipynb`](./05_resilience_security_and_negative_cases.ipynb) | Closed Hub catalog (`spec/catalogs/hub-codes.tsv`): authentication, namespace and vocabulary errors, date invariants (`DATES_GRACE_ON_COMPATIBLE`, `DATES_NON_MONOTONIC`, `DATES_TOO_MANY_VERSIONS`), revocation invariants (`DATES_JUSTIFICATION_REQUIRED`, `DATES_REVOCATION_TOO_EARLY`, `DATES_REVOKE_LEAVES_NO_HEAD`), rule-set validation, and client operational state machine (`Active -> Degraded -> FailClosed` with `CLIENT_FAIL_CLOSED`) during prolonged Hub outages. |
-
----
-
-## Local Lab Architecture ([`lab.py`](./lab.py))
-
-The helper module [`lab.py`](./lab.py) is written **100% in the Python 3 standard library** (`urllib.request`, `subprocess`, `socket`, `json`, `tempfile`), so **no external packages** (`requests`, etc.) are required to execute code cells:
-
-- **`ensure_binaries()`**: Automatically compiles `bin/alexandriac`, `bin/alexandria-server`, `bin/alexandria-client`, and `bin/fake-connector` if not already built.
-- **`AlexandriaLab`**: Orchestrates real `alexandria-server`, `alexandria-client`, and `fake-connector` processes on free local TCP ports, sharing a clock file (`clock_file`) for deterministic time travel via `lab.set_clock("2026-10-10T12:00:00Z")`; `set_clock(..., sync=True)` also waits until the client holds a listing valid at the new instant.
-- **`http_request(method, url, ...)`**: Executes real HTTP requests (including forward-proxy support for `dsp-egress`) and renders interactive HTML widgets displaying the method, key headers (`ETag`, `Cache-Control`, `Location`, `VHub-Verdict`, `WWW-Authenticate`), and syntax-highlighted JSON payloads.
-
----
-
-## How to Run the Notebooks
-
-### 1. Launch JupyterLab with a Single Command ([`./tutorial/run`](./run))
-Automatically builds the Go binaries (`bin/alexandriac`, `bin/alexandria-server`, `bin/alexandria-client`, `bin/fake-connector`), creates `tutorial/.venv` (if needed), installs `jupyterlab`, and opens your browser directly in `tutorial/`:
-
-```bash
-./tutorial/run
-# or from the repository root with Make or Task:
+```sh
 make tutorial
-task tutorial
 ```
 
-### 2. Execute and Verify All Notebooks Headlessly in the Terminal
-Executes every code cell of the notebooks against the real Go binaries and updates the outputs in each `.ipynb` file in place:
+The launcher builds the binaries, creates a Python environment under `tutorial/.venv` on first use and opens the first notebook. The lab uses free local ports and a file-backed clock so you can observe the effect of a change in release dates immediately.
 
-```bash
+| Exercise | What to look for |
+| --- | --- |
+| [Compile a profile](01_dsl_and_alexandriac_compiler.ipynb) | Compare the files generated from a YAML profile and see which changes require a new major version. |
+| [Publish a release](02_alexandria_server_governance_and_pub.ipynb) | Follow a draft through approval, then retrieve the signed listing and published files. |
+| [Check a DSP request](03_alexandria_client_sync_and_dsp_proxy.ipynb) | Send an offer through the proxy and inspect the decision and the event it records. |
+| [Change and revoke a version](04_f6_lifecycle_transitions_agreements_and_revocation.ipynb) | Advance the clock across the grace period. Compare the outcome for a new offer and an existing agreement. |
+| [Investigate failures](05_resilience_security_and_negative_cases.ipynb) | Try a rejected request, inspect its error code and observe what happens when the Hub stays offline. |
+
+## Run the exercises from a terminal
+
+```sh
 make tutorial-exec
-# or with Task:
-task tutorial:exec
-# or filtering a specific notebook (e.g., 04):
-./tutorial/run.py exec -f 04 -v
 ```
 
-### 3. Directly in VS Code / Cursor / GoLand / JetBrains
-1. Open any `.ipynb` file in this `tutorial/` directory.
-2. Select any system **Python 3.10+** interpreter (or `tutorial/.venv/bin/python`).
-3. Click **Run All**.
+This executes all five notebooks and writes their new outputs into the notebook files. For a single exercise, run `python3 tutorial/run.py exec -f 04 -v`. The local processes, clock and HTTP helpers used by the notebooks are defined in [lab.py](lab.py).

@@ -1,0 +1,5 @@
+$kind: request-group
+description: 'Before running this folder, move the lab clock:  echo 2026-10-01T10:00:00Z > var/clock
+
+  Sergio submits examples/mobility/profile-2.0.0.yaml, which retires mob:shareTelemetry.'
+order: 6000

@@ -1,0 +1,3 @@
+$kind: request-group
+description: 'Run after the Server collection revoked 1.0.0, with the clock past the revocation instant:  echo 2026-11-12T00:00:10Z > var/clock'
+order: 4000

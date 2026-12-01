@@ -1,0 +1,18 @@
+$kind: http-request
+method: POST
+url: '{{hubUrl}}/v1/namespaces/{{namespace}}/versions/2.0.0:revoke'
+order: 3000
+headers:
+- key: Content-Type
+  value: application/json
+body:
+  type: text
+  content: '{"justification":"test"}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('422', () => {
+      pm.response.to.have.status(422);
+      pm.expect(pm.response.json().code).to.eql('DATES_REVOKE_LEAVES_NO_HEAD');
+    });

@@ -1,0 +1,20 @@
+$kind: http-request
+method: POST
+url: '{{hubUrl}}/v1/namespaces/{{namespace}}/candidates/{{candidate2Id}}:approve'
+order: 5000
+headers:
+- key: Content-Type
+  value: application/json
+body:
+  type: text
+  content: '{}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('201', () => {
+      pm.response.to.have.status(201);
+      const s = pm.response.json().credentialSubject;
+      pm.expect(s.new_content_from).to.eql('2026-10-03T10:00:00Z');
+      pm.expect(s.enforced_from).to.eql('2026-11-02T10:00:00Z');
+    });

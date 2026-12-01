@@ -1,0 +1,37 @@
+$kind: http-request
+method: PUT
+url: '{{clientAdmin}}/rules/transfer-request'
+order: 6000
+headers:
+- key: Content-Type
+  value: application/json
+- key: If-Match
+  value: '{{rulesEtag}}'
+body:
+  type: text
+  content: |-
+    {
+      "id": "transfer-request",
+      "priority": 200,
+      "listener": "dsp-ingress",
+      "match": {
+        "method": "POST",
+        "path": "/transfers/request"
+      },
+      "message": "TransferRequestMessage",
+      "verify": {
+        "gates": [
+          "dsp_message",
+          "agreement_admission"
+        ]
+      },
+      "mode": "enforce"
+    }
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      pm.collectionVariables.set('rulesEtag', pm.response.headers.get('ETag'));
+    });

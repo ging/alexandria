@@ -1,227 +1,107 @@
 ---
-title: "alexandria-client Reference (C-CLI)"
-description: "Reference for alexandria-client under specification v0.3.0: synchronization, hub trust, state machine, rule set, gates, classification, VHub-Verdict, agreements, events and the admin API."
+title: Edge Client reference
+description: How the client synchronizes a namespace, checks a DSP message and keeps existing agreements usable across releases.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+`alexandria-client` checks DSP traffic for one namespace. Synchronization and request handling run separately. The client can finish checking an offer while the Hub is temporarily unreachable because it already has the signed listing and package files it needs.
 
-# `alexandria-client` Reference (`C-CLI`)
+```mermaid
+sequenceDiagram
+    %% The client downloads and verifies releases in the background, then checks each incoming request locally before forwarding it.
+    participant H as Hub
+    participant E as Edge Client
+    participant P as Partner
+    participant C as Connector
+    E->>H: Fetch signed listing and missing packages
+    H-->>E: Credentials and files
+    E->>E: Verify and replace local snapshot
+    P->>E: Send DSP request
+    E->>E: Match rule and evaluate local package
+    alt Request allowed in proxy mode
+        E->>C: Forward original body
+        C-->>P: Response via Edge Client
+    else Request rejected
+        E-->>P: DSP error and VHub-Verdict
+    end
+```
 
-**`alexandria-client`** (`cmd/alexandria-client`, `internal/client`) is an L7 proxy placed in front of an unmodified DSP connector. It keeps a verified local copy of the packages of one namespace and decides on every message with local state only. It can also run as a **validator** behind another proxy such as Envoy (see [Deployment modes](#deployment-modes)).
+## Deployment modes
 
----
+The default `proxy` mode handles forwarding. The `dsp-ingress` listener sends inbound requests to `upstreams.dsp`. The `dsp-egress` listener forwards outbound traffic to the remote peer. An optional `mgmt-ingress` listener fronts the connector's management API. The separate `admin` listener serves the client's own API.
 
-## 1. Listeners
+In `validator` mode an external proxy, such as Envoy, sends the original method, path and body to the matching client listener. A `200` authorizes forwarding. A rejection includes the status, body and `VHub-Verdict` to return to the sender. The external proxy owns the exchange with the connector, so the client captures agreements on authorization and cannot audit response bodies. The [proxy and Envoy examples](https://github.com/ging/alexandria/tree/main/examples) exercise both modes.
 
-| Listener | Kind | Traffic |
-|:---|:---|:---|
-| `dsp-ingress` | Reverse proxy | Inbound DSP messages towards `upstreams.dsp`. |
-| `dsp-egress` | Forward proxy | Outbound DSP messages from the connector to remote peers. |
-| `mgmt-ingress` | Reverse proxy | The connector management API (`upstreams.management`). Optional. |
-| `admin` | API | Status, rules, agreements, audit, health and metrics. Never mounted on a traffic listener (`REQ-CLI-019`). |
+## Accepting a listing
 
-Requests and responses are forwarded byte for byte; the only thing the client ever adds is the `VHub-Verdict` header (`REQ-SYS-003`, `REQ-CLI-014`).
+At startup and at the configured interval the client fetches the namespace listing. It verifies the issuer against its configured Hub DID, checks the signature, namespace and expiry, then compares the listing with the last one it accepted. A lower sequence is a rollback. A repeated sequence must carry identical bytes. Published dates and previously announced revocations must be preserved.
 
-### Deployment modes
+For each missing package the client verifies the manifest digest and proof, the expected file set and each file's SHA-256. It checks the lifecycle dates before replacing the snapshot used by incoming requests. A bad package or listing leaves the previous snapshot available. The accepted sequence, dates and DID cache survive a restart.
 
-`mode` selects who forwards the traffic. The decision path (rules, gates, classification, events, admin API) is the same in both.
+The client checks signatures against `assertionMethod` in the cached DID document. On a verification failure it can refresh that document and try again. Refreshes of `did:web` are rate limited. The `Date` header from the Hub lets the operator see clock skew in `/status`. The client uses its own clock for decisions.
 
-| `mode` | The client… | Traffic listeners | `upstreams` |
-|:---|:---|:---|:---|
-| `proxy` (default) | Decides and forwards. | Reverse and forward proxies, as in the table above. | Required. |
-| `validator` | Only decides; an external proxy forwards. | Check endpoints: the proxy sends the original method, path and body. | Not used. |
+## Reading the client state
 
-In `validator` mode a listener answers `200` to allow (with `VHub-Verdict` on a `forward-notice`) and the §4.8 reject (`400`/`422`, body and `VHub-Verdict`) otherwise, which is the contract of Envoy's `ext_authz` HTTP service. Rules still match on `listener`, so each proxy listener asks the client listener of the same name.
+| State | What it means for a request |
+| --- | --- |
+| `Onboarding` | The client has yet to accept a listing. An evaluated gate reports `CLIENT_NOT_READY`. |
+| `Active` | The listing is current and at most one version is in force. |
+| `Transition` | Several versions are in force. An offer can pass under an older version. |
+| `Degraded` | The listing has expired. Each gate follows its configured `continue` or `reject` behavior. |
+| `FailClosed` | The listing has been expired for at least `max_staleness`. Evaluated gates report `CLIENT_FAIL_CLOSED`. |
 
-<Callout type="warn">
-In `validator` mode the client never sees the connector's response: an agreement is captured when its `ContractAgreementMessage` is allowed rather than on the connector's `2xx`, `validate_response` rules are not evaluated, and byte-identical forwarding is the responsibility of the external proxy.
-</Callout>
+A failed sync alone does not change the state. If the last listing is still valid, the client can continue using it. `GET /readyz` returns `200` in `Active`, `Transition` and `Degraded`. In `Onboarding` and `FailClosed` it returns `503`.
 
-`examples/proxy` and `examples/envoy` run the F6 scenario through each topology (`make example-proxy`, `make example-envoy`).
+## How a rule selects a check
 
----
-
-## 2. Synchronization (`S1`–`S13`)
-
-The client synchronizes at start and at least every `sync_interval` of the head version (`REQ-CLI-003`). One pass:
-
-| Phase | Checks | Codes |
-|:---|:---|:---|
-| **Fetch** | `GET /v1/namespaces/{ns}/versions`. The `Date` header feeds the clock-skew estimate. | `SYNC_UNREACHABLE`, `SYNC_NAMESPACE_NOT_FOUND` |
-| **Shape and proof** | The listing validates against Appendix A.1, carries the expected `@context`, issuer and namespace, and its proof verifies against the hub DID. | `SYNC_MALFORMED`, `SYNC_DID_UNRESOLVABLE`, `SYNC_SIGNATURE_INVALID` |
-| **Freshness** | The local instant is before `validUntil`. | `SYNC_EXPIRED` |
-| **Continuity** | `sequence` never decreases; an equal sequence must be byte-identical; revocations never disappear; emitted dates never change. | `SYNC_ROLLBACK`, `SYNC_SEQUENCE_CONFLICT`, `SYNC_REVOCATION_DROPPED`, `SYNC_DATES_CHANGED` |
-| **Packages** | For each version not yet held: the manifest digest matches the listing, the manifest proof verifies, every file digest matches, no file is missing or extra, and version and namespace are coherent. | `SYNC_MANIFEST_DIGEST_MISMATCH`, `SYNC_MANIFEST_SIGNATURE_INVALID`, `SYNC_FILE_HASH_MISMATCH`, `SYNC_FILE_SET_MISMATCH`, `SYNC_INCOHERENT` |
-| **Dates** | Every record respects the propagation window, date ordering and, for breaking versions, the minimum grace. | `SYNC_DATES_INVALID` |
-
-<Callout type="info">
-**All or nothing.** If any version fails, the whole listing is discarded and the previous snapshot stays in use (`REQ-CLI-006`); a package is used whole or not at all (`REQ-CLI-007`). The accepted sequence, dates and DID cache survive restarts (`REQ-CLI-005`). A failed synchronization never changes the state by itself.
-</Callout>
-
-### Proof verification (`V0`–`V4`)
-
-Proofs are checked against the cached DID document of `trust.hub_did` (`REQ-CLI-024`): the proof options must be those the hub uses, the verification method must be an `assertionMethod` of the document, and the signature must verify. On a failure the document is resolved again — for `did:web` at most once a minute (`REQ-CLI-027`) — and the new resolution replaces the cache. `DID_KEY_ROTATED` and `DID_REFRESH_FAILED` report those events.
-
----
-
-## 3. State Machine (§4.5)
-
-The state is a pure function of the last accepted listing and the local instant:
-
-| State | Condition | Effect on gates |
-|:---|:---|:---|
-| **`Onboarding`** | No listing accepted yet. | `CLIENT_NOT_READY` (violation). |
-| **`Active`** | Listing valid, at most one version in force. | Normal classification. |
-| **`Transition`** | Listing valid, several versions in force. | Normal classification; warnings are possible. |
-| **`Degraded`** | Listing expired, for less than `max_staleness`. | Per gate: `degraded[gate] = reject` gives `CLIENT_DEGRADED_REJECT`, otherwise classification continues. |
-| **`FailClosed`** | Listing expired for `max_staleness` or more. | `CLIENT_FAIL_CLOSED` (violation) on every gate (`REQ-SYS-008`). |
-
-`GET /readyz` answers `200` in `Active`, `Transition` and `Degraded`, and `503` otherwise.
-
----
-
-## 4. Rule Set (Appendix A.6)
-
-A rule maps a request to the gates that validate it.
+The sample `contract-request` rule matches a `POST` to `/negotiations/{providerPid}/request` on `dsp-ingress` with a contract request in the body. This excerpt from its `verify` field requests two checks:
 
 ```json
 {
-  "id": "contract-request",
-  "priority": 110,
-  "listener": "dsp-ingress",
-  "match": {
-    "method": "POST",
-    "path": "/negotiations/{providerPid}/request",
-    "body": [{"pointer": "/@type", "one_of": ["ContractRequestMessage", "dspace:ContractRequestMessage"]}]
-  },
-  "message": "ContractRequestMessage",
-  "verify": {"gates": ["dsp_message", "policy_intake"], "select": "/offer"},
-  "mode": "enforce"
+  "gates": ["dsp_message", "policy_intake"],
+  "select": "/offer"
 }
 ```
 
-| Field | Meaning |
-|:---|:---|
-| `priority` | Lower values are tried first. Unique per listener. |
-| `match.path` | URI template of whole segments; a variable matches one non-empty segment. |
-| `match.body` | Optional conditions on the JSON body, addressed by JSON Pointer. |
-| `message` | The DSP message type the rule expects. |
-| `verify.gates` | One to four gates. `verify.select` is a JSON Pointer scoping `policy_intake` / `catalog_entry` (the whole body when empty; `dsp_message` always validates the root envelope). |
-| `mode` | `observe` (default), `shadow` or `enforce`. |
-| `validate_response` | Passive validation of catalog responses with the `catalog_entry` gate. |
+For `dsp_message`, JSON Schema checks the entire DSP envelope. For `policy_intake`, JSON Schema checks the object at `/offer`. SHACL Core shapes inspect the RDF graph expanded from the whole message. The JSON-LD loader resolves context URLs from the package. An unlisted URL raises `CONTEXT_NOT_IN_PACKAGE`.
 
-**Selection (`select_rule`, `REQ-CLI-030`).** Candidates are the rules of the listener whose method and path match, in priority order. The first whose body conditions hold is selected. If the body cannot be parsed, the first candidate is selected and the message is treated as unparseable. If no rule matches, `default_action` applies; `reject` gives `RULE_DEFAULT_REJECT`.
+Rules are tried in increasing priority within a listener. Method, path and optional JSON Pointer conditions on the body determine the first match. If the JSON is malformed, the first method-and-path candidate handles the parse failure. Unmatched traffic follows `default_action`. The seed loads only when the rule store is empty. Later changes use the admin API and persist across restarts.
 
-**Invariants.** The whole set is validated on every change:
+A mandatory slot must pass for its gate to pass. A recommended slot can produce findings without blocking the message. An optional slot is skipped. `shacl: enforce` is the conforming SHACL setting. `warn` and `off` support a gradual rollout.
 
-| Rule | Check | Code |
-|:---:|:---|:---|
-| `RULE-1` | The set validates against the Appendix A.6 schema. | `RULES_SCHEMA` |
-| `RULE-2` | Rule ids are unique. | `RULES_DUPLICATE_ID` |
-| `RULE-3` | Priorities are unique per listener. | `RULES_DUPLICATE_PRIORITY` |
-| `RULE-4` | `agreement_admission` only on `TransferRequestMessage`; `validate_response` only on catalog and dataset requests. | `RULES_GATE_MESSAGE_MISMATCH` |
-| `RULE-5` | Rules on `mgmt-ingress` need `upstreams.management`. | `RULES_UPSTREAM_MISSING` |
+## Interpreting a decision
 
-The rule set survives restarts. `rules.seed` is loaded only when the store is empty (`REQ-CLI-031`); the sample seed holds the 16 rules of the DSP 2025-1 binding (`DP-10`). Each message is decided with exactly one rule-set revision (`REQ-CLI-029`).
+The client checks the newest version in force first. If it passes, the classification is `ok`. A SHACL warning or a problem in a recommended slot can still appear in the findings. If the head fails but an older version in force passes, the result is `warning` with `VERDICT_NOT_IN_HEAD`. When every eligible version fails, the result is `violation`.
 
----
+Near a date boundary, `lease_margin` lets the client accept a new version slightly early and keep an outgoing version slightly longer. The `sunset` in a warning reports the published cutoff in reference time.
 
-## 5. Gates and Classification (§4.7)
+| Rule mode | What happens |
+| --- | --- |
+| `observe` | Forward the message without evaluating the gate or recording a verdict. |
+| `shadow` | Evaluate and report findings while forwarding the message. |
+| `enforce` | Forward on `ok`, forward with a notice on `warning`, reject on `violation`. |
 
-| Gate | Validates |
-|:---|:---|
-| `dsp_message` | The DSP message envelope. |
-| `policy_intake` | The policy carried by an offer, request or agreement. |
-| `catalog_entry` | Catalog and dataset responses. |
-| `agreement_admission` | A transfer request against the captured agreement. |
-
-For one gate, after the state rows of section 3:
-
-1. A body that cannot be parsed, or a missing `verify.select` node, is a **violation** (`MESSAGE_UNPARSEABLE`).
-2. With no version in force at the local instant: **violation** (`NO_VERSION_IN_FORCE`).
-3. The message is evaluated against the **head** version. If it conforms: **ok**, possibly with informational codes (`VERDICT_RECOMMENDED_NONCONFORMANT`, `VERDICT_SHACL_WARNING`).
-4. Otherwise it is evaluated against the older versions still in force, newest first. If one accepts it: **warning** (`VERDICT_NOT_IN_HEAD`), with `matched` set to that version and `sunset` to the instant it stops being accepted.
-5. Otherwise: **violation** — `CONTEXT_NOT_IN_PACKAGE` when the message uses a JSON-LD context the package does not contain, else `VERDICT_VIOLATION`.
-
-Versions in force are computed with the lease margin `L` around each boundary (`REQ-CLI-009`). JSON-LD expansion resolves only URLs listed in the package manifest; nothing is fetched (`REQ-CLI-010`).
-
-<Callout type="info">
-The evaluator executes `json-schema` artefacts on the JSON and `shacl` artefacts (SHACL Core, through goRDFlib) on the RDF graph of the expanded message, keeping SHACL severities: `sh:Warning` gives `VERDICT_SHACL_WARNING` (`REQ-CLI-035`). The operator setting `shacl` (`enforce`, `warn`, `off`) exists only for gradual roll-out; only `enforce` conforms.
-</Callout>
-
-### Actions
-
-| Classification | `observe` | `shadow` | `enforce` |
-|:---|:---|:---|:---|
-| `ok` | forward | forward | forward |
-| `warning` | forward | forward + event | **forward-notice**: forward with `VHub-Verdict` + event |
-| `violation` | forward | forward + event | **reject**: `400` with a DSP error body and `VHub-Verdict` + event |
-
-In `observe` nothing is emitted. In the other modes an event is emitted for any non-`ok` classification and for `ok` with informational codes. When a rule has several gates, the most restrictive action among them is taken (`REQ-CLI-012`).
-
-### `VHub-Verdict`
-
-An RFC 9651 structured-field list with one item per `enforce` gate whose classification is not `ok`:
+The most restrictive gate action wins. A rejected DSP message gets `400` and the error body for that exchange. A rejected management request gets `422` and a problem document. For a warning, the header identifies the gate, the matching version and its cutoff, for example:
 
 ```http
 VHub-Verdict: warning;gate=policy_intake;code="VERDICT_NOT_IN_HEAD";version="1.0.0";sunset=@1793613600
-VHub-Verdict: violation;gate=policy_intake;code="VERDICT_VIOLATION"
 ```
 
-A rejection answers with the error message the DSP binding defines for that exchange, carrying the code and one reason per finding (`REQ-CLI-013`).
+## Agreements and catalog responses
 
----
+In proxy mode, a successful `ContractAgreementMessage` exchange is recorded once the destination returns a `2xx` response. The entry stores the agreement ID, process IDs, role and the version that accepted it. If an agreement passed through only monitoring rules and no gate verified it, the entry records `source: unverified`.
 
-## 6. Agreements and Retention
+When a transfer request reaches the `agreement_admission` gate, the client looks up the agreement. An agreement remains usable after its original profile retires. A revocation changes this when `revoked_from + lease_margin` is reached. For an unknown agreement, `unknown_agreement` determines whether to forward or reject. Garbage collection retains packages referenced by an agreement.
 
-- **Capture.** When an agreement message passes and the upstream answers `2xx`, the client records the agreement id, the parties' process ids, its role and the version that validated it, **before** returning the response (`REQ-CLI-015`).
-- **Admission.** On a `TransferRequestMessage` with the `agreement_admission` gate, the agreement is looked up. A known agreement is admitted unless its version is revoked and the revocation has taken effect (`AGREEMENT_VERSION_REVOKED`). An unknown agreement follows `unknown_agreement`: forwarded with an informational `AGREEMENT_UNKNOWN`, or rejected.
-- **Notice.** When a listing revokes a version, one `AGREEMENT_REVOCATION_SCHEDULED` event is emitted per agreement bound to it (`REQ-CLI-016`).
-- **Retention.** Packages of versions referenced by an agreement are kept even after the version leaves the listing (`REQ-CLI-017`, `REQ-SYS-006`). Every `retention.gc_interval` the collector deletes packages that are neither listed nor referenced (`REQ-CLI-033`).
+In proxy mode a rule can also request passive `catalog_entry` validation of a catalog or dataset response. The client keeps recent responses up to `audit.window` and tests them against a newly verified release. `GET /audit/reports/latest` shows the warnings or rejections predicted at the new release's acceptance and enforcement dates.
 
----
+## Inspecting a running client
 
-## 7. Passive Audit (§4.11)
+With the sample client running, use its local admin listener to inspect the accepted listing and rules. To request a new synchronization, send `POST /sync`:
 
-Rules with `validate_response` keep the last `audit.window` catalog responses. When a new version is scheduled, the client replays them against it and stores a report predicting which would warn or be rejected (`AUDIT_WILL_WARN`, `AUDIT_WILL_REJECT`), available at `GET /audit/reports/latest` (`REQ-CLI-023`).
+```bash
+admin=http://127.0.0.1:9090
+curl -fsS "$admin/status" | jq '{namespace, state, last_accepted_listing}'
+curl -fsS -X POST "$admin/sync" | jq '{state, versions}'
+```
 
----
-
-## 8. Events
-
-Events are appended to `events.sink` as JSON lines.
-
-| Type | Emitted when |
-|:---|:---|
-| `vhub.verdict` | A gate produces a reportable classification. Validates against Appendix A.4 (`REQ-DOC-004`). |
-| `vhub.sync` | A synchronization fails or a listing is accepted. |
-| `vhub.state` | The state changes, or the clock skew exceeds `clock_skew` (`CLOCK_SKEW_EXCEEDED`). |
-| `vhub.agreement` | An agreement is captured, or its version is scheduled for revocation. |
-| `vhub.audit` | A passive audit report is produced. |
-| `vhub.rules` | The rule set changes. |
-| `vhub.gc` | Packages are collected. |
-
----
-
-## 9. Admin API
-
-Served only on the `admin` listener, without authentication. Errors are `application/problem+json`.
-
-| Endpoint | Purpose |
-|:---|:---|
-| `GET /status` | Namespace, state, local versions with their role (`head`, `in_force`, `scheduled`, `retained`), last accepted listing, hub DID, rule-set revision and clock-skew estimate (`REQ-CLI-020`). |
-| `POST /sync` | Trigger an immediate synchronization cycle against the hub (bypassing the periodic poll interval) and return the updated status. |
-| `GET /versions` | Known lifecycle records with their reference state and whether the package is held. |
-| `GET /rules` | The rule set; its revision is the `ETag`. |
-| `PUT /rules` | Replace the whole set. |
-| `POST /rules` | Add one rule. |
-| `GET`, `PUT`, `DELETE /rules/{id}` | Read, replace or delete one rule. |
-| `POST /rules:explain` | Decide on a described request exactly as the hot path would, with no effect (`REQ-CLI-032`). |
-| `GET /agreements/{id}` | A captured agreement and whether it is usable. |
-| `GET /audit/reports/latest` | The latest passive audit report. |
-| `GET /healthz`, `GET /readyz` | Liveness and readiness. |
-| `GET /metrics` | OpenMetrics: `vhub_classifications_total`, `vhub_listing_age_seconds`, `vhub_request_latency_seconds`. |
-
-Every change to the rules requires `If-Match` with the current revision: `428` without it, `412` when stale (`REQ-CLI-028`). Rules may be sent as JSON or YAML.
-
-`POST /rules:explain` takes `listener`, `method`, `path` and `body`, and returns the selected rule, the state, the per-gate classification with findings, the action and the `VHub-Verdict` value.
+`GET /rules` returns the rules and an `ETag`. Include that value in `If-Match` when adding, editing or deleting a rule. `POST /rules:explain` accepts `listener`, `method`, `path` and `body` and returns the selected rule, per-gate findings and action. It runs the decision without forwarding the request or changing an agreement. See the [edge tutorial](/docs/tutorials/03-edge-validation-sidecar) for a complete request and the [endpoint reference](/docs/development/endpoints) for the other admin operations.

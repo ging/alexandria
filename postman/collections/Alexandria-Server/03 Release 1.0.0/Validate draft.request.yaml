@@ -5,5 +5,10 @@ order: 4000
 scripts:
 - type: afterResponse
   language: text/javascript
-  code: "pm.test('200 valid N1-N5 report', () => {\n  pm.response.to.have.status(200);\n  pm.expect(pm.response.json().valid).to.eql(true);\n\
-    });"
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      const r = pm.response.json();
+      pm.expect(r.valid).to.eql(true);
+      pm.expect(r.class).to.eql('initial');
+    });

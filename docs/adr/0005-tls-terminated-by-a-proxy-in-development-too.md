@@ -50,7 +50,7 @@ The Kubernetes development values are the one exception: they run plain HTTP.
 Issuing for a nip.io name from a cluster with no public address does not work,
 and a self-signed one means every client needs the root — which is this
 decision, outside Kubernetes, already. The consequence is stated in
-[deploy/k8s/README.md](../../deploy/k8s/README.md) rather than hidden.
+[deploy/k8s/README.md](https://github.com/ging/alexandria/blob/f0843c2b27b083600dd7067fb6597291989ca8ba/deploy/k8s/README.md) rather than hidden.
 
 ## What would change this
 

@@ -1,58 +1,28 @@
 ---
-title: Getting Started
-description: Overview of the Alexandria components and how they fit together under the Vocabulary Hub specification v0.3.0.
+title: Getting started
+description: The three programs of Alexandria and how a profile travels from a YAML file to the participants of a data space.
 ---
 
-import { Card, Cards } from 'fumadocs-ui/components/card';
-import { Callout } from 'fumadocs-ui/components/callout';
+Imagine a mobility data space where operators share bike telemetry. They need a shared meaning for an action such as "share telemetry", a way to say in which region data may be processed, a JSON shape every policy must follow and a date from which a change applies. Alexandria gives the space one place to define all of that and publish it.
 
-# Getting Started
+The work is split between three programs. You can use the first one alone, the first two together, or all three.
 
-Alexandria lets a dataspace authority publish the vocabularies and policy profiles every participant must speak, and lets each participant check its own DSP traffic against them locally.
+```mermaid
+flowchart TB
+    %% alexandriac compiles locally, the Hub versions and publishes, the Edge Client applies a release at one connector.
+    A["alexandriac: check and compile YAML"] --> B["alexandria-server: review, version, sign, publish"]
+    B --> C["/pub: stable URLs for every file"]
+    B --> D["alexandria-client: verified copy at a connector"]
+```
 
----
+An author writes a profile in YAML and checks it with `alexandriac`, which reports problems with their exact location and writes the generated vocabulary, context, schema, shapes and specification page. Nothing leaves the author's machine at this point.
 
-## Binaries
+On the Hub, a namespace such as `mobility` groups the work of one space: its stewards, its vocabularies and its release history. A steward submits the YAML as a draft, the Hub compiles it, compares it with the previous release and classifies the change. Approving the candidate signs it, fixes the dates from which it applies and publishes every file under `/pub`. The Hub can also host documents that are not generated from a profile, such as a Turtle vocabulary, a JSON-LD context or a JSON Schema, either uploaded by a steward or mirrored from an upstream URL, so a space keeps all its definitions behind the same addresses.
 
-| Binary | Source | Role |
-|:---|:---|:---|
-| **`alexandria-server`** | `cmd/alexandria-server` | **Vocabulary Hub (`C-HUB`).** Serves the `/v1` management API and the public `/pub` tree. Validates OAuth 2.0 bearer tokens, keeps namespaces isolated and signs credentials with the hub key. |
-| **`alexandria-client`** | `cmd/alexandria-client` | **Edge proxy (`C-CLI`).** Sits in front of a DSP connector, synchronizes verified packages and applies the rule set to every message. Exposes an admin API on its own listener. |
-| **`alexandriac`** | `cmd/alexandriac` | **Profile compiler.** Validates and compiles `alexandria.profiles/v1` YAML documents offline. |
-| **`fake-idp`** | `deploy/fake-idp` | Laboratory OAuth 2.0 / OIDC provider: discovery, JWKS, an interactive sign-in page and a token CLI. |
-| **`fake-connector`** | `deploy/fake-connector` | Laboratory DSP connector that acknowledges and records the traffic it receives. |
+A participant that wants to apply a release to its own traffic runs `alexandria-client` beside its connector. The client downloads the signed listing and packages, verifies them against the Hub's identity and keeps a local copy. When a Dataspace Protocol message arrives, such as a contract request, an agreement or a transfer request, the client checks it against the versions in force and forwards the original bytes if the rule allows it.
 
----
+## Try it locally
 
-## How the Pieces Fit Together
+The [quickstart](/docs/getting-started/quickstart) runs a complete release and upgrade on your machine, then shows how to start a lab you can use interactively. Check [tools and ports](/docs/getting-started/prerequisites) if you need to install something first.
 
-### 1. Namespaces and stewards
-
-The hub is divided into **namespaces**, each with its own vocabularies, release line and listing sequence. The hub **admin** creates namespaces and assigns **stewards**; stewards perform every operation inside their namespace. No namespace operation reads or modifies another namespace (`REQ-SYS-010`).
-
-### 2. From draft to release
-
-A steward creates a **draft**, validates it and proposes it, which freezes an immutable **candidate** with its diff, release class and planned dates. Approving the candidate publishes the package, signs a `VersionRecord` and issues a new `VersionListing`.
-
-### 3. Synchronization
-
-Each `alexandria-client` polls the listing of its namespace, verifies the proof against the hub DID, checks continuity (no rollback, no changed dates, no dropped revocation) and downloads the packages it needs, verifying every digest. A listing is accepted whole or not at all.
-
-### 4. Decisions at the edge
-
-For every DSP message the client selects one rule, evaluates its gates against the packages in force at the local instant and applies the action for the rule mode. The decision uses only local state: there is no network request on the request path (`REQ-SYS-002`), and forwarded bodies are byte-identical (`REQ-SYS-003`).
-
-<Callout type="info">
-Prefer a browser to `curl`? The [console](./vhub/console) covers both binaries and can be embedded in them with `make build-gui`.
-</Callout>
-
----
-
-## Next Steps
-
-<Cards>
-  <Card title="Prerequisites" href="./getting-started/prerequisites" description="Tooling and default ports." />
-  <Card title="Quickstart" href="./getting-started/quickstart" description="Run the F6 demo, then start the lab by hand." />
-  <Card title="Configuration" href="./getting-started/configuration" description="Server and client configuration in both accepted layouts." />
-  <Card title="Tutorials" href="./tutorials" description="Five incremental hands-on guides." />
-</Cards>
+To write a profile yourself, start with the [GreenCity tutorials](/docs/tutorials). To point a client at your own Hub or change the storage, use the [configuration reference](/docs/getting-started/configuration).

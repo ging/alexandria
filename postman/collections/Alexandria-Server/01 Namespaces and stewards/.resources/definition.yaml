@@ -1,0 +1,7 @@
+$kind: request-group
+description: Ana, the administrator, creates the mobility namespace and appoints Sergio as its steward.
+order: 2000
+auth:
+  type: bearer
+  credentials:
+    token: '{{adminToken}}'

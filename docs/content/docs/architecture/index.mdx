@@ -1,84 +1,64 @@
 ---
-title: Architecture Overview
-description: "Hexagonal architecture of Alexandria: two bounded contexts, a pure shared core, composition roots and the rules enforced by archtest."
+title: Architecture overview
+description: How the code is split between the Hub, the Edge Client and the compiler, and which rules keep the layers apart.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+Alexandria is one Go module that builds three programs. `alexandria-server` is the Hub, `alexandria-client` is the Edge Client and `alexandriac` is the profile compiler. The Hub and the client are two separate bounded contexts. They share a small core of pure packages and never import each other, so a change to how the Hub stores drafts cannot alter how a client decides on an offer.
 
-# Architecture Overview
+Inside each context the code follows ports and adapters (hexagonal architecture). The decision logic sits in the middle and knows nothing about HTTP, databases or the system clock. Adapters on the outside translate between those technologies and the interfaces, called ports, that the use cases declare.
 
-Alexandria follows **Hexagonal Architecture** (ports and adapters). The code is one Go module with two bounded contexts — the server and the client — that share a pure core and never import each other.
-
----
-
-## Layers
-
-```text
- cmd/alexandria-server      cmd/alexandria-client      cmd/alexandriac
-        │                          │                         │
-        ▼                          ▼                         ▼
- internal/server             internal/client            internal/dsl
- ├─ adapters  (HTTP, SQLite,  ├─ adapters (proxy, hub    (profile language)
- │   blobs, JWT, signer,      │   client, SQLite, files,
- │   compilers, fetcher)      │   evaluator, admin API)
- ├─ app       (use cases,     ├─ app      (sync, trust,
- │   ports)                   │   edge, rules, ports)
- └─ domain    (entities,      └─ domain   (rules, state,
-     authorization)               classification, action)
-        │                          │
-        └────────────┬─────────────┘
-                     ▼
-              internal/core
-   timex · semver · canon · ni · did · vc · lifecycle
-   pkgv · codes · problem · schemas · jsonld · logx
+```mermaid
+flowchart TB
+    %% The Hub and the Edge Client each have adapters, use cases and a domain; both depend on the shared core and never on each other.
+    S["internal/server: adapters, app, domain"] --> Core["internal/core: shared pure packages"]
+    C["internal/client: adapters, app, domain"] --> Core
+    D["internal/dsl: profile compiler"] --> Core
+    S -->|compiler_dsl adapter| D
 ```
 
-Dependencies point inward: `adapters → app → domain → core`.
+Inside each context the arrows continue in the same direction: adapters depend on the use cases in `app`, and the use cases depend on the `domain`. Nothing in `app` or `domain` knows which adapter will be plugged in.
+
+## What each layer may import
+
+The direction of the arrows is the rule. Code may import inward and never outward.
 
 | Layer | Contains | May import |
-|:---|:---|:---|
-| `core` | Pure, network-free building blocks shared by both sides. | Standard library and the allowed modules. |
-| `domain` | Entities and pure decision functions. | `core`. |
-| `app` | Use cases and the ports (interfaces) they need. | `domain`, `core`. |
-| `adapters` | Implementations of ports and driving HTTP handlers. | `app`, `domain`, `core`, external modules. |
-| `module.go` | Wiring of one bounded context. | Everything of its own side. |
-| `cmd/*` | Composition roots: configuration, clock, telemetry, listeners. | The module of its side. |
+| --- | --- | --- |
+| `internal/core` | Network-free building blocks shared by both sides: canonical JSON, versions, DIDs, credentials, JSON-LD, SHACL, lifecycle dates, error codes. | The standard library and the allowed external modules. |
+| `domain` | Entities and pure decision functions. | `core` |
+| `app` | Use cases and the ports they need. | `domain`, `core` |
+| `adapters` | Implementations of ports and the HTTP handlers that drive the use cases. | `app`, `domain`, `core`, external modules |
+| `module.go` | The wiring of one context. | Anything in its own context |
+| `cmd/*` | Composition roots: configuration, clock, telemetry and listeners. | The module of its own context |
 
----
+The profile compiler in `internal/dsl` belongs to neither context. `alexandriac` calls it directly, and the Hub reaches it through the `compiler_dsl` adapter, so the CLI and the Hub produce the same files from the same YAML.
 
-## Rules Enforced by Tests (`internal/archtest`)
+## Rules checked by the tests
 
-The architecture is checked on every `make test` by parsing the imports of the production code:
+The package `internal/archtest` parses the imports of the production code on every `make test`. A violation fails the build, so these rules hold in practice and not only in this page.
 
-| Test | Guarantee |
-|:---|:---|
-| `TestLayersPointInward` | `core`, `domain` and `app` never import outer layers, the wall clock or the test kit. |
-| `TestServerAndClientDoNotImportEachOther` | The two bounded contexts stay apart. |
-| `TestOnlyAllowedExternalModules` | Production code imports only the allow-listed modules of `DP-1`. |
-| `TestOnlyClockReadsWallTime` | Only `internal/clock` calls `time.Now()`; everything else receives a `timex.Clock` (`DP-8`). |
+| Test | What it guarantees |
+| --- | --- |
+| `TestLayersPointInward` | `core`, `domain` and `app` never import an outer layer, the wall clock or the test kit. |
+| `TestServerAndClientDoNotImportEachOther` | The two contexts stay apart. |
+| `TestOnlyAllowedExternalModules` | Production code imports only the modules on the allow list. |
+| `TestOnlyClockReadsWallTime` | Only `internal/clock` calls `time.Now()`. Everything else receives a `timex.Clock`, which is what lets the demo move time forward. |
 | `TestNoProductionImportOfTestkit` | `internal/testkit` is never linked into a binary. |
-| `TestEdgeHasNoHubNorResolver` | The hot path has no hub client and no DID resolver, so it cannot make a network request to decide (`REQ-SYS-002`). |
-| `TestExplainHasNoEffects` | `:explain` has no upstream, agreement store or event sink, so it cannot have effects (`REQ-CLI-032`). |
+| `TestEdgeHasNoHubNorResolver` | The request path of the client holds no Hub client and no DID resolver, so it cannot make a network call to reach a decision. |
+| `TestExplainHasNoEffects` | The explain operation holds no upstream, agreement store or event sink, so a dry run cannot forward a message or record anything. |
 
-<Callout type="info">
-The last two guarantees are structural: the capability is absent from the type, rather than merely unused.
-</Callout>
+The last two tests check the shape of the types rather than their use. The capability is absent, which is a stronger promise than a capability that is present but never called.
 
----
+## Composition roots
 
-## Composition Roots
+Each binary reads its configuration, builds a clock and telemetry, constructs its module and starts listening. Nothing else happens in `cmd/`.
 
 | Binary | Responsibilities |
-|:---|:---|
-| `cmd/alexandria-server` | Loads and validates the configuration, prepares the laboratory TLS certificate, sets up telemetry and the clock, builds `server.Module` and serves its handler. |
-| `cmd/alexandria-client` | Checks the configuration and rule set at startup, builds `client.Module` and serves one HTTP server per listener. |
-| `cmd/alexandriac` | Command-line front end of `internal/dsl`. |
+| --- | --- |
+| `cmd/alexandria-server` | Loads and validates the configuration, prepares the lab TLS certificate when needed, builds `server.Module` and serves its handler. |
+| `cmd/alexandria-client` | Validates the configuration and the rule seed, builds `client.Module` and serves one HTTP server per listener. |
+| `cmd/alexandriac` | The command-line front end of `internal/dsl`. |
 
-Supporting packages outside the two contexts:
+A few supporting packages live outside the contexts. `internal/clock` provides the system clock and a file-backed clock for replays. `internal/telemetry` sets up structured logs, OpenTelemetry tracing and the HTTP middleware. `internal/webui` embeds the Console when the binaries are built with the `gui` tag. `internal/testkit` holds the in-memory doubles, the lab identity provider and the fixtures of the release-transition scenario.
 
-| Package | Role |
-|:---|:---|
-| `internal/clock` | System and file-backed implementations of `timex.Clock`. |
-| `internal/telemetry` | Structured logging, OpenTelemetry tracing and the HTTP middleware. |
-| `internal/webui` | The console build, embedded with the `gui` build tag. |
-| `internal/testkit` | In-memory doubles, the fake identity provider and the F6 fixtures. |
+The next pages describe [what each context does](/docs/architecture/bounded-contexts) and [which adapters implement its ports](/docs/architecture/adapters).
