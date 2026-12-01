@@ -1,16 +1,16 @@
 ---
-title: "4. Breaking Changes and Scenario F6"
+title: "4. Breaking Changes and the Worked Example (F6)"
 description: How a breaking release coexists with its predecessor — dates, 30-day grace window, VHub-Verdict notices, cutoff enforcement, and agreement revocation in GreenCity Mobility.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 import { Steps } from 'fumadocs-ui/components/steps';
 
-# 4. Breaking Changes and Scenario F6
+# 4. Breaking Changes and the Worked Example (F6)
 
 Sooner or later, every dataspace evolves. Suppose GreenCity decides that sharing raw fleet telemetry (`mob:shareTelemetry` from `1.0.0`) should be retired in favor of standard read-only access **`odrl:read`**.
 
-Breaking every running partner integration at midnight would be chaos. Instead, Alexandria implements **expand, migrate, contract** (`REQ-SYS-007`), verified across the timeline in normative **Scenario F6** (replayed automatically by `make demo` and `TestE2E_F6`).
+Breaking every running partner integration at midnight would be chaos. Instead, Alexandria implements **expand, migrate, contract** (`REQ-SYS-007`), following the timeline of the specification's **Worked Example (F6)** (replayed automatically by `make demo` and `TestE2E_F6`).
 
 <FlowVideo
   src="/videos/flow-04-breaking-f6.mp4"
@@ -22,7 +22,16 @@ Breaking every running partner integration at midnight would be chaos. Instead, 
 
 ## GreenCity's Two Releases (`1.0.0` vs `2.0.0`)
 
-Remember `N4` from [Tutorial 1](./01-first-profile-dsl): you can't retire an active term in one jump—so our `2.0.0` bundle includes an intermediate `1.1.0` `OdrlProfile` marking `shareTelemetry` as `deprecated` (`replaced_by: odrl:read`), plus the `2.0.0` `OdrlProfile` marking it `retired`, bound to `SpaceProfile` `2.0.0`:
+Remember the `evolution` phase from [Tutorial 1](./01-first-profile-dsl): you can only retire a term that an earlier release deprecated. `1.0.0` already ships `shareTelemetry` as `deprecated` (`replaced_by: odrl:read`), so the `2.0.0` bundle can retire it directly. It is the same YAML with three changes: both versions become `2.0.0`, `shareTelemetry` becomes `status: retired`, and the profile adopts `odrl:read`:
+
+```bash
+perl -0pe 's/version: 1\.0\.0/version: 2.0.0/g; s/"=1\.0\.0"/"=2.0.0"/g; s/status: deprecated/status: retired/; s/adopted:\n/adopted:\n  actions:\n    - odrl:read\n/' \
+  /tmp/mobility-v1.0.0.yaml > /tmp/mobility-v2.0.0.yaml
+
+./bin/alexandriac validate -vendor deploy/vendor -previous /tmp/mobility-v1.0.0.yaml /tmp/mobility-v2.0.0.yaml
+```
+
+Publishing a version is a single release: the bundle never carries an intermediate profile version, because every `OdrlProfile` in a bundle must be bound by the `SpaceProfile` (or adopted from by a bound profile).
 
 | Release | Class | Accepted Policy Actions |
 |:---|:---|:---|
@@ -93,7 +102,7 @@ echo 2026-09-01T10:00:00Z > /tmp/clock
 
 ### Author `2.0.0` on Oct 1, then step through Oct 10 and Nov 5
 
-Write `2026-10-01T10:00:00Z` to `/tmp/clock`, mint/refresh your steward identity, propose & approve the `2.0.0` YAML bundle (containing `OdrlProfile 1.1.0` deprecated + `OdrlProfile 2.0.0` retired + `SpaceProfile 2.0.0`), then write:
+Write `2026-10-01T10:00:00Z` to `/tmp/clock`, mint/refresh your steward identity, propose & approve `/tmp/mobility-v2.0.0.yaml` (`OdrlProfile 2.0.0` with `shareTelemetry` retired + `SpaceProfile 2.0.0`), then write:
 1. `2026-10-10T12:00:00Z > /tmp/clock` → press **`r`** (`Sync now`) → Status shows **`Transition`**; **Explain** accepts `mob:shareTelemetry` with `forward-notice`.
 2. `2026-11-05T12:00:00Z > /tmp/clock` → press **`r`** (`Sync now`) → Status returns to **`Active`** (`2.0.0`); **Explain** rejects `mob:shareTelemetry` with `VERDICT_VIOLATION`.
 

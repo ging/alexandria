@@ -96,9 +96,10 @@ vhub_config:
 |:---|:---:|:---|
 | `listen` | Yes | Address the hub binds. |
 | `base` | Yes | Public base URL. It is the prefix of every IRI the hub emits (`{base}/v1/namespaces/…`, `{base}/pub/…`). |
-| `did` | No | Hub DID. Defaults to the `did:key` derived from the signing key; a `did:web` is also supported (`DP-5`). |
+| `did` | No | Hub DID. `did:web` in production (the hub serves `/.well-known/did.json`); defaults to the `did:key` of the signing key in laboratory mode. |
 | `signing.key` | Yes | Ed25519 key in PKCS#8 PEM. Generated on first start if absent (PoC). |
 | `signing.verification_method` | No | Verification method of the proofs; defaults to the `did:key` method of the key. |
+| `signing.retained_keys` | No | Rotated keys (`verification_method`, `public_key_multibase`) kept in the DID document while versions they signed are listed or retained. |
 | `rdf.context` | No | `self-hosted` serves the Appendix A.5 context at `/pub/_vhub/v1/context.jsonld` and uses that URL as `@context`; `referenced` uses `https://w3id.org/alexandria-vhub/v1`. |
 | `auth.issuers[]` | Yes | Accepted token issuers, each with `iss` and `discovery_url`. |
 | `auth.audience` | Yes | Audience every access token must contain. |
@@ -112,7 +113,7 @@ vhub_config:
 | `did_resolver.allow_insecure_localhost` | No | Accept `http://` for a localhost `did:web`. Laboratory only. |
 | `storage.database`, `storage.blobs` | Yes | SQLite database and content-addressed blob directory. |
 | `tls.cert`, `tls.key` | No | Serve HTTPS. A self-signed laboratory certificate is generated when the files are absent. Omit both to serve plain HTTP behind a TLS proxy. |
-| `compiler` | No | Draft compiler: `poc` (JSON drafts, default) or `dsl` (`alexandria.profiles/v1` YAML). |
+| `compiler` | No | Draft compiler: `dsl` (`alexandria.profiles/v1` YAML, default and normative) or `poc` (laboratory JSON drafts). |
 | `vendor_dir` | No | Local copies of vendored profiles for the `dsl` compiler. |
 | `clock_skew` | No | Tolerance applied to token and credential times. |
 | `clock_file` | No | Read the current instant from a file (PoC and tests). |
@@ -209,6 +210,7 @@ client_config:
 | `listeners.dsp-egress.bind` | No | — | Forward proxy for outbound DSP traffic (check endpoint in `validator` mode). |
 | `listeners.mgmt-ingress.bind` | No | — | Reverse proxy for the connector management API (check endpoint in `validator` mode). |
 | `rules.seed` | No | — | Initial rule set, loaded only when the persistent rule store is empty. |
+| `shacl` | No | `enforce` | SHACL execution: `enforce` (conforming), `warn` (violations reported as warnings during roll-out) or `off`. |
 | `default_action` | No | `forward` | What to do with a request no rule matches: `forward` or `reject`. |
 | `unknown_agreement` | No | `forward` | What to do with a transfer whose agreement was never captured. |
 | `audit.window` | No | `100` | Number of catalog responses kept for the passive audit. |

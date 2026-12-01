@@ -146,7 +146,7 @@ For one gate, after the state rows of section 3:
 Versions in force are computed with the lease margin `L` around each boundary (`REQ-CLI-009`). JSON-LD expansion resolves only URLs listed in the package manifest; nothing is fetched (`REQ-CLI-010`).
 
 <Callout type="info">
-The PoC evaluator (`DP-7`) executes `json-schema` artefacts. `shacl` and `context` artefacts are reported with an informational finding and do not change the classification.
+The evaluator executes `json-schema` artefacts on the JSON and `shacl` artefacts (SHACL Core, through goRDFlib) on the RDF graph of the expanded message, keeping SHACL severities: `sh:Warning` gives `VERDICT_SHACL_WARNING` (`REQ-CLI-035`). The operator setting `shacl` (`enforce`, `warn`, `off`) exists only for gradual roll-out; only `enforce` conforms.
 </Callout>
 
 ### Actions

@@ -13,7 +13,7 @@ In **[Tutorial 1](./01-first-profile-dsl)** we validated and compiled `mobility-
 
 We'll walk through **two super-clear flows**:
 - **Flow 1** — Bootstrap the `mobility` namespace (`ana · admin`), copy the Hub DID, appoint steward `sergio`, and upload `mobility-vocab`.
-- **Flow 2** — Author, validate (`N1–N5`), propose, review, approve `1.0.0`, and explore immutable `/pub` outputs.
+- **Flow 2** — Author, validate (the five compiler phases), propose, review, approve `1.0.0`, and explore immutable `/pub` outputs.
 
 *(Both the **Console UI** with video walkthroughs and equivalent **`curl` commands** are shown side by side below!)*
 
@@ -124,7 +124,7 @@ Now let's bring `/tmp/mobility-v1.0.0.yaml` through the full **draft → validat
 
 <FlowVideo
   src="/videos/flow-02-authoring-release.mp4"
-  title="Flow 2 · Authoring Studio (Code ↔ Split ↔ Form), N1–N5 validation, Propose, Approve 1.0.0 & /pub"
+  title="Flow 2 · Authoring Studio (Code ↔ Split ↔ Form), validation, Propose, Approve 1.0.0 & /pub"
   caption="Creating the v1.0.0 draft inline, switching between Code and Split Studio views, validating, proposing, approving 1.0.0, and inspecting /hub/pub."
 />
 
@@ -137,19 +137,17 @@ Now let's bring `/tmp/mobility-v1.0.0.yaml` through the full **draft → validat
 
 1. Go to **Authoring** (`g a`) and press **`n`** (or click **New draft**) to open the full-height studio.
 2. Notice **Form**, **Split**, and **Code** (`f` / `s` / `y`) stay live-synchronized! Switch to **Code**, paste `/tmp/mobility-v1.0.0.yaml`, then switch back to **Split** and toggle **ODRL Profile ↔ Space Profile** (`1` / `2`) to review your structured forms.
-3. Click **Create draft** (or `⌘↵`), then click **Validate** to verify all `N1`–`N5` rules pass cleanly.
+3. Click **Create draft** (or `⌘↵`), then click **Validate** to verify the bundle passes every compiler phase (`syntax`, `structure`, `resolution`, `evolution`, `artifacts`) and the Hub checks.
 
 </Tab>
 <Tab value="CLI / curl">
 
 ```bash
-# Wrap /tmp/mobility-v1.0.0.yaml in JSON {"content": ...}
-jq -Rs '{content: .}' /tmp/mobility-v1.0.0.yaml > /tmp/draft-payload.json
-
+# The draft body is the YAML stream itself
 DRAFT=$(curl -k -s -X POST "$HUB/v1/namespaces/mobility/drafts" \
   -H "Authorization: Bearer $STEWARD" \
-  -H "Content-Type: application/json" \
-  --data-binary @/tmp/draft-payload.json | jq -r '.id | split("/")[-1]')
+  -H "Content-Type: application/yaml" \
+  --data-binary @/tmp/mobility-v1.0.0.yaml | jq -r '.id | split("/")[-1]')
 
 # Run dry-run validation (no state change)
 curl -k -s -X POST "$HUB/v1/namespaces/mobility/drafts/$DRAFT:validate" \
@@ -178,9 +176,9 @@ When you click **Propose** (`POST …:propose`), the server compiles the entire 
 CANDIDATE=$(curl -k -s -X POST "$HUB/v1/namespaces/mobility/drafts/$DRAFT:propose" \
   -H "Authorization: Bearer $STEWARD" | jq -r '.id | split("/")[-1]')
 
-# Optional: inspect candidate files list & diff before approving
-curl -k -s "$HUB/v1/namespaces/mobility/candidates/$CANDIDATE/files" \
-  -H "Authorization: Bearer $STEWARD" | jq '.[].path'
+# Optional: inspect the candidate's files and diff before approving
+curl -k -s "$HUB/v1/namespaces/mobility/candidates/$CANDIDATE" \
+  -H "Authorization: Bearer $STEWARD" | jq '{files: [.files[].path], diff}'
 
 # Approve 1.0.0 (initial release enters force immediately)
 curl -k -s -X POST "$HUB/v1/namespaces/mobility/candidates/$CANDIDATE:approve" \

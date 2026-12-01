@@ -113,11 +113,8 @@ alexandria/
 │   ├── server/               # Bounded context: alexandria-server (module.go, domain, app, config, adapters)
 │   ├── testkit/              # In-memory test doubles, fake IdP, fake clock & F6 fixtures
 │   └── webui/                # Embedded Console HTTP handler and built asset bundle
-├── spec/                     # Normative Appendix A schemas, A.5 context.jsonld, examples & requirements.tsv
+├── spec/                     # Normative schemas, context.jsonld, code catalogs, examples & requirements.tsv (specification 0.4)
 ├── tutorial/                 # Interactive Jupyter Notebook tutorials & LaTeX practical manual
-├── DECISIONS.md              # DP-1..DP-14 and agent implementation decisions
-├── OPEN_QUESTIONS.md         # Unreachable F5 code rationale, Q18..Q22 & spec observations
-├── PROFILES_DSL.md           # Profile DSL specification notes
 ├── TRACEABILITY.md           # Auto-generated requirement, module, and negative-code traceability matrix
 ├── Makefile                  # Build, test, conformance, e2e, demo, gui & docs targets
 └── Taskfile.yaml             # Equivalent Task runner definitions
