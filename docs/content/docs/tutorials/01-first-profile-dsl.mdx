@@ -1,6 +1,6 @@
 ---
 title: "1. Your First Profile in alexandria.profiles/v1"
-description: Author GreenCity Mobility's OdrlProfile and SpaceProfile in YAML, validate N1–N5 rules, compile deterministic artifacts, and catch an N4 lifecycle error.
+description: Author GreenCity Mobility's OdrlProfile and SpaceProfile in YAML, validate them through the five compiler phases, compile deterministic artifacts, and catch an evolution error.
 ---
 
 import { Steps } from 'fumadocs-ui/components/steps';
@@ -14,6 +14,8 @@ Let's start our **GreenCity Mobility (`mobility`)** story right here! We want pa
 - A domain action **`mob:shareTelemetry`** (specializing standard `odrl:use`).
 - A custom policy constraint left operand **`mob:region`** (for geographic restrictions such as `EU` or `ES`).
 - Adopted temporal constraints via standard **`odrl:dateTime`** (`lt`, `lteq`, `gt`, `gteq`, `eq`).
+
+GreenCity already plans to move partners to read-only access (`odrl:read`), so `1.0.0` ships `mob:shareTelemetry` as **`deprecated`** with `replaced_by: odrl:read`. It works today; a later MAJOR release can retire it, because the language only lets you retire a term that an earlier release deprecated. The action list is **closed**: only the profile's actions and ODRL's `use` and `transfer` are accepted.
 
 ---
 
@@ -56,6 +58,8 @@ terms:
     included_in: odrl:use
     label: { en: Share Telemetry }
     definition: { en: Access and stream real-time fleet telemetry datasets. }
+    status: deprecated
+    replaced_by: odrl:read
   - id: region
     kind: left_operand
     label: { en: Authorized Region }
@@ -63,6 +67,8 @@ terms:
     signature:
       datatype: xsd:string
       operators: [eq, isAnyOf]
+rules:
+  actions: closed
 ---
 dsl: alexandria.profiles/v1
 kind: SpaceProfile
@@ -99,9 +105,9 @@ bindings:
 EOF
 ```
 
-### Validate `N1`–`N5` rules and compile
+### Validate through the five phases and compile
 
-Run `alexandriac validate` and `alexandriac compile`:
+`alexandriac validate` runs the compiler phases in order — `syntax`, `structure`, `resolution`, `evolution` and `artifacts` — and `alexandriac compile` also writes the artefacts. In the `artifacts` phase the compiler checks that the shapes are SHACL Core and that `schema.json` and `shapes.ttl` give the same verdict on a generated parity corpus:
 
 ```bash
 ./bin/alexandriac validate -vendor deploy/vendor /tmp/mobility-v1.0.0.yaml
@@ -112,6 +118,8 @@ You should see:
 
 ```text
 ok: 2 documents valid
+/tmp/mobility-out/profiles/dsp/vendored/2025-1/context.jsonld
+/tmp/mobility-out/profiles/dsp/vendored/2025-1/dsp-messages.schema.json
 /tmp/mobility-out/profiles/odrl/mobility/1.0.0/context.jsonld
 /tmp/mobility-out/profiles/odrl/mobility/1.0.0/prof.ttl
 /tmp/mobility-out/profiles/odrl/mobility/1.0.0/schema.json
@@ -130,30 +138,32 @@ Notice how **`schema.json`** and **`shapes.ttl`** accept **both** RDF typed date
 
 ### Inspect `space-lock.json`
 
-Check `/tmp/mobility-out/space/space-lock.json` to see how `alexandriac` locks exact versions, SHA-256 digests, and gate assignments without relying on any runtime network fetches:
+`/tmp/mobility-out/space/space-lock.json` is an informative summary of the resolved bindings: exact versions, the SHA-256 of every artefact, and gate assignments. It is not part of a Hub package. Pass the previous release's lock with `-previous-lock` to apply locally the check the Hub applies to vendored copies (`VENDORED_CONTENT_CHANGED`):
 
 ```bash
 cat /tmp/mobility-out/space/space-lock.json
 ```
 
-### Catch an invalid breaking transition (`N4` validation)
+### Catch an invalid retirement (`evolution` phase)
 
-What happens later if someone tries to jump directly from active `shareTelemetry` (in `1.0.0`) to `status: retired` in `2.0.0` without passing through a `deprecated` step first? Let's test `alexandriac`:
+What happens if someone retires the **active** left operand `region` in `2.0.0`, without a release that deprecated it first? Let's test `alexandriac`:
 
 ```bash
-sed 's/version: 1.0.0/version: 2.0.0/g; s/"=1.0.0"/"=2.0.0"/g; s/kind: action/kind: action\n    status: retired/' \
+perl -pe 's/version: 1\.0\.0/version: 2.0.0/g; s/"=1\.0\.0"/"=2.0.0"/g; s/(kind: left_operand)/$1\n    status: retired/' \
   /tmp/mobility-v1.0.0.yaml > /tmp/mobility-bad-v2.yaml
 
-./bin/alexandriac validate -previous /tmp/mobility-v1.0.0.yaml /tmp/mobility-bad-v2.yaml
+./bin/alexandriac validate -vendor deploy/vendor -previous /tmp/mobility-v1.0.0.yaml /tmp/mobility-bad-v2.yaml
 ```
 
-The compiler catches the violation immediately (`exit 1`):
+The compiler catches the violation immediately (`exit 1`). Each finding shows its severity, phase, code, file and line, JSON Pointer and message:
 
 ```text
-error TERM_RETIRED_WITHOUT_DEPRECATION mobility-bad-v2.yaml#1:19 /terms/0 term "shareTelemetry" was active in 1.0.0 and is retired in 2.0.0 without an intermediate deprecated release
+warning structure  TERM_NO_REPLACEMENT                mobility-bad-v2.yaml#1:26 /terms/1 retired term region has no replaced_by
+error   evolution  TERM_RETIRED_WITHOUT_DEPRECATION   mobility-bad-v2.yaml#1:28 /terms/1/status mob:region must be deprecated in a previous release before it is retired
+alexandriac: 1 errors
 ```
 
-In **[Tutorial 4](./04-breaking-changes-and-f6)**, we'll satisfy `N4` properly by adding the intermediate `1.1.0` `OdrlProfile` marking `shareTelemetry` as `deprecated` before retiring it in `2.0.0`!
+Retiring `shareTelemetry` in `2.0.0`, on the other hand, is valid: `1.0.0` already deprecates it. That is exactly what we do in **[Tutorial 4](./04-breaking-changes-and-f6)**.
 
 </Steps>
 

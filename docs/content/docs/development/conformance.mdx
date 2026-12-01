@@ -1,6 +1,6 @@
 ---
 title: Conformance & Traceability
-description: How Alexandria proves the 81 requirements and 76 of the 77 catalog codes of specification v0.3.0, replays scenario F6 and generates the traceability matrix.
+description: How Alexandria proves the 88 requirements and every code of the two catalogs of specification 0.4, replays the worked example and generates the traceability matrix.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -13,13 +13,14 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 | Dimension | Coverage | Where |
 |:---|:---:|:---|
-| Normative requirements | **81 / 81** | `REQ-SYS` (10), `REQ-HUB` (31), `REQ-CLI` (34), `REQ-DOC` (6), listed in `spec/requirements.tsv`. Each has at least one test named `TestT_<AREA>_<NNN>_…`. |
-| Catalog codes | **76 / 77** | One minimal negative case per code in `conformance/` (`TestN_EveryReachableCode`). |
+| Normative requirements | **88 / 88** | `REQ-SYS` (10), `REQ-HUB` (36), `REQ-CLI` (36), `REQ-DOC` (6), listed in `spec/requirements.tsv`. Each has at least one test named `TestT_<AREA>_<NNN>_…`. |
+| Hub catalog | **72 / 72** | One minimal negative case per code in `conformance/` (`TestN_EveryReachableCode`). |
+| Language catalog | **42 / 43** | One data case per code in `conformance/corpus/language/` (`TestLanguageCorpus`); `PARITY_MISMATCH` guards the compiler against itself and is exercised by a unit test. |
 | Scenario F6 | all rows | `TestE2E_F6` runs the four real binaries; `make demo` prints the table. |
 | Determinism | — | `conformance/determinism_test.go` checks that equal inputs give equal decisions (`REQ-SYS-001`). |
 
 <Callout type="info">
-The single uncovered code is `VERDICT_SHACL_WARNING`: the PoC evaluator does not execute SHACL (`DP-7`), so a warning-severity finding cannot occur. This is recorded in `OPEN_QUESTIONS.md`.
+Since 0.4 the Edge Client executes SHACL, so `VERDICT_SHACL_WARNING` has a negative case like every other Hub code.
 </Callout>
 
 ---

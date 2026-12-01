@@ -8,7 +8,7 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 # Vocabulary Hub (`vhub`) — Specification v0.3.0
 
-Alexandria implements the **Vocabulary Hub specification v0.3.0** (parts F2–F8, Appendices A–C): 81 normative requirements and a closed catalog of 77 codes.
+Alexandria implements **specification 0.4**: *Vocabulary Hub 0.4* (88 normative requirements, a closed catalog of 72 codes) and *Profile Language 0.4* (`alexandria.profiles/v1`, a closed catalog of 43 compiler codes).
 
 Two guarantees shape the design:
 
@@ -82,7 +82,7 @@ Both binaries build on a pure, network-free core:
 | `semver` | SemVer 2.0 parsing and ordering. |
 | `canon` | RFC 8785 JSON Canonicalization Scheme. |
 | `ni` | RFC 6920 `ni:///sha-256;…` digests. |
-| `did` | `did:key` and `did:web` parsing and DID document checks. |
+| `did` | `did:web` (production) and `did:key` (laboratory) parsing and DID document checks. |
 | `vc` | VC 2.0 credentials with Data Integrity `eddsa-jcs-2022` proofs (`DP-3`). |
 | `lifecycle` | Date planning, approval and revocation invariants, in-force computation and reference states. |
 | `pkgv` | Package verification: manifest, digests and file-set completeness. |
@@ -99,7 +99,7 @@ Both binaries build on a pure, network-free core:
   <Card
     title="Profile Language & Compiler"
     href="./vhub/profiles-dsl"
-    description="alexandria.profiles/v1: OdrlProfile and SpaceProfile, validation levels N1–N5 and generated artefacts."
+    description="alexandria.profiles/v1: OdrlProfile and SpaceProfile, compilation phases (syntax, structure, resolution, evolution, artifacts) and generated artefacts."
   />
   <Card
     title="alexandria-server Reference"
@@ -119,6 +119,6 @@ Both binaries build on a pure, network-free core:
   <Card
     title="Code Catalog (F5)"
     href="./vhub/error-catalog"
-    description="All 77 error, synchronization and verdict codes."
+    description="The Hub and Profile Language code catalogs."
   />
 </Cards>

@@ -62,7 +62,7 @@ Open **Client → Rules** (`g u`) and click **`contract-request`** (or `curl -s 
 
 - **`match`**: `POST /negotiations/{providerPid}/request` where `/@type` is `ContractRequestMessage` (or `dspace:ContractRequestMessage`).
 - **`gates`**: `["dsp_message", "policy_intake"]`.
-- **`Policy path` (`verify.select`)**: **`/offer`**. This tells `policy_intake` (ODRL JSON Schema + SHACL) to validate *only* the embedded `offer` sub-object while `dsp_message` validates the full protocol envelope!
+- **`Policy path` (`verify.select`)**: **`/offer`**. The `policy_intake` JSON Schema validates *only* the embedded `offer` sub-object, while `dsp_message` validates the full protocol envelope. SHACL shapes always run over the whole message expanded as JSON-LD, using only the contexts the package declares; their targets reach the offer's rules.
 - **`mode`**: `enforce`.
 
 ### Dry-run payloads safely with **Explain**
@@ -116,6 +116,7 @@ With everything verified in Explain, send live requests through the proxy listen
 export INGRESS=http://127.0.0.1:9080
 
 # 1. Valid GreenCity telemetry request -> 200 OK forwarded to fake-connector
+#    (1.0.0 deprecates shareTelemetry, so the vhub.verdict event also carries the info code VERDICT_SHACL_WARNING)
 curl -s -i -X POST "$INGRESS/negotiations/urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab/request" \
   -H 'Content-Type: application/json' -d '{
     "@context": ["https://w3id.org/dspace/2025/1/context.jsonld"],
