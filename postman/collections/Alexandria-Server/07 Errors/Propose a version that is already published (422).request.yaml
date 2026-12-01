@@ -1,0 +1,13 @@
+$kind: http-request
+description: The draft for 2.0.0 is still open, but 2.0.0 is already released.
+method: POST
+url: '{{hubUrl}}/v1/namespaces/{{namespace}}/drafts/{{draft2Id}}:propose'
+order: 9000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('422', () => {
+      pm.response.to.have.status(422);
+      pm.expect(pm.response.json().code).to.eql('VERSION_BUMP_TOO_LOW');
+    });

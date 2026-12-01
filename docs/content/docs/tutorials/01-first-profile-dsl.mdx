@@ -1,40 +1,15 @@
 ---
-title: "1. Your First Profile in alexandria.profiles/v1"
-description: Author GreenCity Mobility's OdrlProfile and SpaceProfile in YAML, validate them through the five compiler phases, compile deterministic artifacts, and catch an evolution error.
+title: 1. Compile the mobility profile
+description: Read a complete profile of the GreenCity data space, compile it and inspect the vocabulary, context, JSON Schema and SHACL shapes it produces.
 ---
 
-import { Steps } from 'fumadocs-ui/components/steps';
-import { Callout } from 'fumadocs-ui/components/callout';
+GreenCity wants every participant in its data space to use the same terms when they write a usage policy. A partner app should be able to ask to "share telemetry" and limit that use to a region, and every tool in the space should agree on what those words mean and what a valid policy looks like. This exercise writes those terms down in the profile language and compiles them. It runs entirely on your machine and needs only Go.
 
-# 1. Authoring & Compiling Your First Profile (`alexandriac`)
+## The complete profile
 
-Hand-maintaining SHACL shapes, JSON-LD contexts, and JSON Schemas separately almost always ends in semantic drift between gates. Instead, in Alexandria you write **one readable YAML bundle** in `alexandria.profiles/v1`, and **`alexandriac`** compiles all artifacts deterministically.
+The profile is one YAML file with two documents separated by `---`. The repository ships it as [`examples/mobility/profile.yaml`](https://github.com/ging/alexandria/blob/main/examples/mobility/profile.yaml). Here it is in full.
 
-Let's start our **GreenCity Mobility (`mobility`)** story right here! We want partner apps to negotiate fleet telemetry contracts using:
-- A domain action **`mob:shareTelemetry`** (specializing standard `odrl:use`).
-- A custom policy constraint left operand **`mob:region`** (for geographic restrictions such as `EU` or `ES`).
-- Adopted temporal constraints via standard **`odrl:dateTime`** (`lt`, `lteq`, `gt`, `gteq`, `eq`).
-
-GreenCity already plans to move partners to read-only access (`odrl:read`), so `1.0.0` ships `mob:shareTelemetry` as **`deprecated`** with `replaced_by: odrl:read`. It works today; a later MAJOR release can retire it, because the language only lets you retire a term that an earlier release deprecated. The action list is **closed**: only the profile's actions and ODRL's `use` and `transfer` are accepted.
-
----
-
-<Steps>
-
-### Build the `alexandriac` compiler
-
-From the repository root:
-
-```bash
-go build -o bin/alexandriac ./cmd/alexandriac
-```
-
-### Write the `mobility-v1.0.0.yaml` bundle
-
-Create `/tmp/mobility-v1.0.0.yaml` containing two YAML documents separated by `---`: an **`OdrlProfile`** defining our vocabulary terms, and a **`SpaceProfile`** binding it to validation gates (`policy_intake`) and lifecycle rules:
-
-```bash
-cat << 'EOF' > /tmp/mobility-v1.0.0.yaml
+```yaml title="examples/mobility/profile.yaml"
 dsl: alexandria.profiles/v1
 kind: OdrlProfile
 profile:
@@ -102,73 +77,142 @@ bindings:
     obligation: mandatory
     conformance:
       - { role: json-schema, applies_to: dsp_message }
-EOF
 ```
 
-### Validate through the five phases and compile
+## Read the ODRL profile
 
-`alexandriac validate` runs the compiler phases in order — `syntax`, `structure`, `resolution`, `evolution` and `artifacts` — and `alexandriac compile` also writes the artefacts. In the `artifacts` phase the compiler checks that the shapes are SHACL Core and that `schema.json` and `shapes.ttl` give the same verdict on a generated parity corpus:
+The first document, `kind: OdrlProfile`, defines terms that can appear in an ODRL policy. Its `profile` block identifies it. `id` is the IRI policies will declare in their `profile` field, `version` follows semantic versioning (major version zero is not allowed) and `base_url` is where the generated files are meant to live. `namespaces` declares the prefix `mob`, so `mob:region` expands to `https://mobility.example/ns/region`.
+
+`terms` holds what GreenCity defines itself. `shareTelemetry` is an action. `included_in: odrl:use` places it under the standard ODRL action `use`, so a tool that understands ODRL but not this profile still knows it is a kind of use. `region` is a left operand, the left-hand side of a constraint such as "region equals madrid-centro". Its `signature` says the value is a string and that only `eq` and `isAnyOf` make sense for it. The compiler turns that signature into checks in both the JSON Schema and the SHACL shapes.
+
+`adopted` reuses a term from ODRL instead of defining a new one. Here `odrl:dateTime` gets a signature, so a policy can limit use to a date range. `rules.actions: closed` means a policy may only use the actions this profile defines or adopts, plus the core ODRL actions `odrl:use` and `odrl:transfer`, which the compiler always admits.
+
+Notice `status: deprecated` and `replaced_by: odrl:read` on `shareTelemetry`. GreenCity already knows it will replace its custom action with the standard `odrl:read`. Marking it deprecated in `1.0.0` keeps it valid and warns everyone who uses it. The profile language only lets you retire a term in a later version if an earlier one deprecated it, so this line is what makes the fourth tutorial possible.
+
+## Read the space profile
+
+The second document, `kind: SpaceProfile`, describes the data space as a whole. `space` identifies it, much like `profile` did. `lifecycle` sets the timing of releases. `grace_window: P30D` gives participants 30 days to migrate when a breaking version appears. `freshness` says a signed version listing is valid for 24 hours and that a client may keep working with an expired one for at most seven days. `degraded` says what a client does during those seven days: here it keeps checking messages (`continue`) rather than rejecting them.
+
+`bindings` is the core of the space profile. Each binding fills a slot with a profile and says which documents it governs.
+
+The `odrl` slot uses the profile defined above (`source: internal`, version `1.0.0`). Its `conformance` list asks for two checks on the `policy_intake` gate, which is the ODRL policy carried inside a contract negotiation message: the JSON Schema checks the compact JSON form and the SHACL shapes check the RDF graph.
+
+The `dsp` slot adopts an external standard, the Dataspace Protocol 2025-1. `source: vendored` means the compiler takes a local copy from the vendor directory instead of downloading it, and pins its exact bytes. It applies a JSON Schema to `dsp_message`, the protocol envelope around the policy.
+
+Both bindings are `mandatory`: a message must pass them. A binding can also be `recommended`, which reports problems without blocking, or `optional`.
+
+## Compile it
+
+Run these commands from the repository root. Keep the same shell open: the later tutorials reuse `LAB`, `PROFILE` and `PROFILE_OUT`.
 
 ```bash
-./bin/alexandriac validate -vendor deploy/vendor /tmp/mobility-v1.0.0.yaml
-./bin/alexandriac compile -vendor deploy/vendor -o /tmp/mobility-out /tmp/mobility-v1.0.0.yaml
-```
+make build
+LAB=$(mktemp -d)
+PROFILE=examples/mobility/profile.yaml
 
-You should see:
+./bin/alexandriac validate -vendor deploy/vendor "$PROFILE"
+```
 
 ```text
 ok: 2 documents valid
-/tmp/mobility-out/profiles/dsp/vendored/2025-1/context.jsonld
-/tmp/mobility-out/profiles/dsp/vendored/2025-1/dsp-messages.schema.json
-/tmp/mobility-out/profiles/odrl/mobility/1.0.0/context.jsonld
-/tmp/mobility-out/profiles/odrl/mobility/1.0.0/prof.ttl
-/tmp/mobility-out/profiles/odrl/mobility/1.0.0/schema.json
-/tmp/mobility-out/profiles/odrl/mobility/1.0.0/shapes.ttl
-/tmp/mobility-out/profiles/odrl/mobility/1.0.0/spec.html
-/tmp/mobility-out/profiles/odrl/mobility/1.0.0/vocab.ttl
-/tmp/mobility-out/space/prof.ttl
-/tmp/mobility-out/space/shacl-union.ttl
-/tmp/mobility-out/space/space-lock.json
-/tmp/mobility-out/space/spec.html
 ```
 
-<Callout type="info">
-Notice how **`schema.json`** and **`shapes.ttl`** accept **both** RDF typed date/time literals (`{"@value": "2023-12-31T06:00Z", "@type": "http://www.w3.org/2001/XMLSchema#dateTime"}`) **and** compact DSP 2025-1 ISO-8601 strings (`"2023-12-31T06:00Z"`) whenever a constraint binds a typed temporal signature such as `odrl:dateTime`!
-</Callout>
-
-### Inspect `space-lock.json`
-
-`/tmp/mobility-out/space/space-lock.json` is an informative summary of the resolved bindings: exact versions, the SHA-256 of every artefact, and gate assignments. It is not part of a Hub package. Pass the previous release's lock with `-previous-lock` to apply locally the check the Hub applies to vendored copies (`VENDORED_CONTENT_CHANGED`):
+`-vendor deploy/vendor` points the compiler at the local copy of the Dataspace Protocol. Now compile. The command prints the path of every file it writes.
 
 ```bash
-cat /tmp/mobility-out/space/space-lock.json
+./bin/alexandriac compile -vendor deploy/vendor -o "$LAB/out" "$PROFILE"
 ```
-
-### Catch an invalid retirement (`evolution` phase)
-
-What happens if someone retires the **active** left operand `region` in `2.0.0`, without a release that deprecated it first? Let's test `alexandriac`:
-
-```bash
-perl -pe 's/version: 1\.0\.0/version: 2.0.0/g; s/"=1\.0\.0"/"=2.0.0"/g; s/(kind: left_operand)/$1\n    status: retired/' \
-  /tmp/mobility-v1.0.0.yaml > /tmp/mobility-bad-v2.yaml
-
-./bin/alexandriac validate -vendor deploy/vendor -previous /tmp/mobility-v1.0.0.yaml /tmp/mobility-bad-v2.yaml
-```
-
-The compiler catches the violation immediately (`exit 1`). Each finding shows its severity, phase, code, file and line, JSON Pointer and message:
 
 ```text
-warning structure  TERM_NO_REPLACEMENT                mobility-bad-v2.yaml#1:26 /terms/1 retired term region has no replaced_by
-error   evolution  TERM_RETIRED_WITHOUT_DEPRECATION   mobility-bad-v2.yaml#1:28 /terms/1/status mob:region must be deprecated in a previous release before it is retired
+/tmp/tmp.XXXXXXXXXX/out/profiles/dsp/vendored/2025-1/context.jsonld
+/tmp/tmp.XXXXXXXXXX/out/profiles/dsp/vendored/2025-1/dsp-messages.schema.json
+/tmp/tmp.XXXXXXXXXX/out/profiles/odrl/mobility/1.0.0/context.jsonld
+/tmp/tmp.XXXXXXXXXX/out/profiles/odrl/mobility/1.0.0/prof.ttl
+/tmp/tmp.XXXXXXXXXX/out/profiles/odrl/mobility/1.0.0/schema.json
+/tmp/tmp.XXXXXXXXXX/out/profiles/odrl/mobility/1.0.0/shapes.ttl
+/tmp/tmp.XXXXXXXXXX/out/profiles/odrl/mobility/1.0.0/spec.html
+/tmp/tmp.XXXXXXXXXX/out/profiles/odrl/mobility/1.0.0/vocab.ttl
+/tmp/tmp.XXXXXXXXXX/out/space/prof.ttl
+/tmp/tmp.XXXXXXXXXX/out/space/shacl-union.ttl
+/tmp/tmp.XXXXXXXXXX/out/space/spec.html
+/tmp/tmp.XXXXXXXXXX/out/space/space-lock.json
+```
+
+## Look at what was generated
+
+Each file serves a different consumer.
+
+| File | Who uses it |
+| --- | --- |
+| `vocab.ttl` | Anyone who needs the meaning of the terms: an RDF store, a catalog, a reasoner. |
+| `context.jsonld` | Anyone writing or reading JSON-LD policies. It maps `shareTelemetry` and `mob:shareTelemetry` to the full IRI. |
+| `schema.json` | A JSON validator. It checks the compact JSON of an offer or agreement against the profile. |
+| `shapes.ttl` | A SHACL validator. It checks the same policy as an RDF graph. |
+| `spec.html`, `prof.ttl` | People, and tools that read profile descriptions. |
+| `space/spec.html`, `space/prof.ttl` | The space's own description, including the binding table. |
+| `space/shacl-union.ttl` | All mandatory shapes grouped by gate, for external validators. |
+| `space/space-lock.json` | A local record of every resolved binding and file digest. |
+
+Open the vocabulary to see how the YAML became RDF.
+
+```bash
+PROFILE_OUT="$LAB/out/profiles/odrl/mobility/1.0.0"
+sed -n '/^mob:shareTelemetry/,/^$/p' "$PROFILE_OUT/vocab.ttl"
+```
+
+```turtle
+mob:shareTelemetry
+    a odrl:Action, skos:Concept ;
+    odrl:includedIn odrl:use ;
+    rdfs:isDefinedBy <https://mobility.example/odrl/profile/mobility> ;
+    rdfs:label "Share Telemetry"@en ;
+    skos:definition "Access and stream real-time fleet telemetry datasets."@en ;
+    dct:isReplacedBy odrl:read ;
+    owl:deprecated true ;
+    alx:status "deprecated" .
+```
+
+The JSON Schema lists the actions a policy may use, in every spelling a compact JSON-LD document can carry.
+
+```bash
+jq -c '[.. | objects | select(has("enum")) | .enum][0]' "$PROFILE_OUT/schema.json"
+```
+
+```json
+["shareTelemetry","mob:shareTelemetry","https://mobility.example/ns/shareTelemetry","use","odrl:use","http://www.w3.org/ns/odrl/2/use","transfer","odrl:transfer","http://www.w3.org/ns/odrl/2/transfer"]
+```
+
+Open `$PROFILE_OUT/spec.html` in a browser to read the profile as a specification. Before writing any file, the compiler also checks that the JSON Schema and the SHACL shapes agree on a set of generated example policies, so the two kinds of validation cannot drift apart.
+
+## See the compiler refuse a change
+
+The profile language protects meanings that are already published. To see it, copy the profile, move it to version `2.0.0` and retire `region`, which `1.0.0` never deprecated.
+
+```bash
+perl -pe 's/version: 1\.0\.0/version: 2.0.0/; s/"=1\.0\.0"/"=2.0.0"/;
+          s/^  - id: region$/  - id: region\n    status: retired/' \
+  "$PROFILE" > "$LAB/retire-region.yaml"
+grep -A2 'id: region' "$LAB/retire-region.yaml"
+```
+
+```yaml
+  - id: region
+    status: retired
+    kind: left_operand
+```
+
+Validate it against the original with `-previous`, which turns on the evolution checks.
+
+```bash
+./bin/alexandriac validate -vendor deploy/vendor -previous "$PROFILE" "$LAB/retire-region.yaml"
+```
+
+```text
+warning structure  TERM_NO_REPLACEMENT                retire-region.yaml#1:26 /terms/1 retired term region has no replaced_by
+error   evolution  TERM_RETIRED_WITHOUT_DEPRECATION   retire-region.yaml#1:27 /terms/1/status mob:region must be deprecated in a previous release before it is retired
 alexandriac: 1 errors
 ```
 
-Retiring `shareTelemetry` in `2.0.0`, on the other hand, is valid: `1.0.0` already deprecates it. That is exactly what we do in **[Tutorial 4](./04-breaking-changes-and-f6)**.
+Each finding gives its severity, the validation phase, a code, the file, document and line, a JSON Pointer into the document and an explanation. The warning only suggests naming a replacement. The error stops the change: a partner who relies on `region` today would find it gone with no notice. The [profile language reference](/docs/vhub/profiles-dsl#read-a-finding) lists the phases, and the [error catalog](/docs/vhub/error-catalog) explains every code.
 
-</Steps>
-
----
-
-## Next Tutorial
-
-Now let's publish `/tmp/mobility-v1.0.0.yaml` to **`alexandria-server`**—first setting up the `mobility` namespace and our hosted vocabulary, then releasing `1.0.0` in **[Tutorial 2: Publishing & Governing Vocabularies on `alexandria-server`](./02-hub-governance-lifecycle)**.
+The original profile is valid, so the next step is to [publish it on the Hub](/docs/tutorials/02-hub-governance-lifecycle).

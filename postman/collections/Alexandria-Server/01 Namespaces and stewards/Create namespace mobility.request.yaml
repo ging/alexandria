@@ -1,0 +1,18 @@
+$kind: http-request
+method: POST
+url: '{{hubUrl}}/v1/namespaces'
+order: 1000
+headers:
+- key: Content-Type
+  value: application/json
+body:
+  type: text
+  content: '{"slug":"{{namespace}}","title":"GreenCity Mobility"}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('201', () => {
+      pm.response.to.have.status(201);
+      pm.expect(pm.response.json().slug).to.eql(pm.environment.get('namespace'));
+    });

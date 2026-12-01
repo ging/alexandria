@@ -1,122 +1,111 @@
 ---
-title: Endpoints
-description: Complete HTTP endpoint catalog of alexandria-server (/v1 and /pub) and of the alexandria-client admin API under specification v0.3.0.
+title: HTTP endpoints
+description: Every route of the Hub management API, the public /pub tree and the Edge Client admin listener, with who may call it.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+Alexandria exposes three HTTP interfaces. The Hub serves its management API under `/v1` and the published files under `/pub`. The Edge Client serves its own admin API on a separate listener. The tables below list every route. The same interfaces are described in OpenAPI 3.1 on the [OpenAPI and Postman](/docs/development/openapi) page. In the **Who** column, *public* needs no token, *admin* needs the administrator role and *steward* means a steward of the namespace in the path. [Authentication](/docs/development/authentication) explains how the Hub decides.
 
-# Endpoints
+## Hub management API (`/v1`)
 
-In the tables below, **Who** is one of: *public*, *admin*, *steward* (of the namespace in the path) or *steward or admin*. See [authentication](./authentication) for the rules.
+Responses are compact JSON-LD (`application/ld+json`) and collections are `@graph` documents. Each response carries the Hub's `@context`, so a client can expand any field into its full IRI. Errors use the problem format described at the end of this page.
 
----
-
-## 1. `alexandria-server` — `/v1`
-
-Responses are compact JSON-LD (`application/ld+json`). Lists are `@graph` documents. Errors are `application/problem+json` with a catalog `code`.
+A request that changes a resource names the action after a colon, as in `drafts/{id}:validate`. Such a request is always a `POST` to the resource itself.
 
 ### Namespaces and stewards
 
 | Method | Path | Who | Result |
-|:---|:---|:---|:---|
-| `POST` | `/v1/namespaces` | admin | `201` with `Location`. Body: `slug`, optional `title`, `description`. |
+| --- | --- | --- | --- |
+| `POST` | `/v1/namespaces` | admin | `201` with `Location`. Body: `slug` and optional `title`, `description`. |
 | `GET` | `/v1/namespaces` | public | All namespaces. |
 | `GET` | `/v1/namespaces/{ns}` | public | One namespace. |
-| `GET` | `/v1/namespaces/{ns}/stewards` | steward or admin | Stewards of the namespace. |
-| `POST` | `/v1/namespaces/{ns}/stewards` | admin | `201`. Body: `iss`, `sub`, optional `label`. |
+| `GET` | `/v1/namespaces/{ns}/stewards` | admin or steward | The namespace's stewards. |
+| `POST` | `/v1/namespaces/{ns}/stewards` | admin | `201`. Body: `iss`, `sub` and optional `label`. |
 | `DELETE` | `/v1/namespaces/{ns}/stewards/{id}` | admin | `204`. |
 
 ### Vocabularies
 
 | Method | Path | Who | Result |
-|:---|:---|:---|:---|
-| `POST` | `/v1/namespaces/{ns}/vocabularies` | steward | `201`. Body: `name`, `kind` (`hosted` or `proxy`), `media_type`, `upstream` for proxies, optional `title`, `description`. |
+| --- | --- | --- | --- |
+| `POST` | `/v1/namespaces/{ns}/vocabularies` | steward | `201`. Body: `name`, `kind` (`hosted` or `proxy`), `media_type`, `upstream` for a proxy, optional `title` and `description`. |
 | `GET` | `/v1/namespaces/{ns}/vocabularies` | public | Vocabularies with their revisions. |
 | `GET` | `/v1/namespaces/{ns}/vocabularies/{name}` | public | One vocabulary. |
-| `PUT` | `/v1/namespaces/{ns}/vocabularies/{name}/content` | steward | `201` for a new revision, `200` when the bytes are unchanged. `ETag` is the digest. Optional `If-Match`. |
-| `POST` | `/v1/namespaces/{ns}/vocabularies/{name}:refresh` | steward | Re-fetch a proxy upstream: `201` for a new revision, `200` when unchanged. |
+| `PUT` | `/v1/namespaces/{ns}/vocabularies/{name}/content` | steward | `201` for a new revision, `200` if the bytes are unchanged. The `ETag` is the digest. `If-Match` is optional. |
+| `POST` | `/v1/namespaces/{ns}/vocabularies/{name}:refresh` | steward | Fetch a proxy upstream again. `201` for a new revision, `200` if unchanged. |
 
 ### Drafts and candidates
 
 | Method | Path | Who | Result |
-|:---|:---|:---|:---|
-| `POST` | `/v1/namespaces/{ns}/drafts` | steward | `201` with `Location` and `ETag`. |
+| --- | --- | --- | --- |
+| `POST` | `/v1/namespaces/{ns}/drafts` | steward | `201` with `Location` and `ETag`. The body is the YAML bundle. |
 | `GET` | `/v1/namespaces/{ns}/drafts/{id}` | steward | The draft and its `ETag`. |
-| `PUT` | `/v1/namespaces/{ns}/drafts/{id}` | steward | Replace. Requires `If-Match` (`428`, `412`). |
-| `POST` | `/v1/namespaces/{ns}/drafts/{id}:validate` | steward | Report: `valid`, `class`, `findings[]`. No effect. |
+| `PUT` | `/v1/namespaces/{ns}/drafts/{id}` | steward | Replace the draft. `If-Match` is required: `428` without it, `412` if it is stale. |
+| `POST` | `/v1/namespaces/{ns}/drafts/{id}:validate` | steward | A report with `valid`, `class` and `findings`. Changes nothing. |
 | `POST` | `/v1/namespaces/{ns}/drafts/{id}:propose` | steward | `201` with the frozen candidate. |
-| `GET` | `/v1/namespaces/{ns}/candidates/{id}` | steward | State, version, class, diff, planned record and lifecycle. |
-| `POST` | `/v1/namespaces/{ns}/candidates/{id}:approve` | steward | `201` with the signed `VersionRecord`. Optional body `grace_window`. |
+| `GET` | `/v1/namespaces/{ns}/candidates/{id}` | steward | State, version, class, differences, planned record and lifecycle. |
+| `GET` | `/v1/namespaces/{ns}/candidates/{id}/files/{path}` | steward | One compiled file of the candidate, before it is published. |
+| `POST` | `/v1/namespaces/{ns}/candidates/{id}:approve` | steward | `201` with the signed `VersionRecord`. Optional body `grace_window` for a breaking release. |
 | `POST` | `/v1/namespaces/{ns}/candidates/{id}:reject` | steward | The rejected candidate. Optional body `comment`. |
 
-### Versions
+There is no route that lists drafts or candidates. Their identifiers appear in the namespace events (`draft.created`, `candidate.proposed`), which is how the Console builds its index.
+
+### Versions and events
 
 | Method | Path | Who | Result |
-|:---|:---|:---|:---|
-| `GET` | `/v1/namespaces/{ns}/versions` | public | The signed `VersionListing`. `Cache-Control: no-cache`. `404` until the first release. |
+| --- | --- | --- | --- |
+| `GET` | `/v1/namespaces/{ns}/versions` | public | The signed `VersionListing`, with `Cache-Control: no-cache`. `404` until the first release. |
 | `GET` | `/v1/namespaces/{ns}/versions/{version}` | public | The signed `VersionRecord`. |
-| `POST` | `/v1/namespaces/{ns}/versions/{version}:revoke` | steward | The re-signed record. Body: `justification`, optional `revoked_from`. |
+| `POST` | `/v1/namespaces/{ns}/versions/{version}:revoke` | steward | The new record. Body: `justification` and optional `revoked_from`. |
+| `GET` | `/v1/events` | admin | The Hub-wide event log. |
+| `GET` | `/v1/namespaces/{ns}/events` | steward | The namespace's events. |
 
-### Events
+Both event routes accept `after`, an event identifier, and `limit`, which defaults to 100 and accepts up to 500.
 
-| Method | Path | Who | Result |
-|:---|:---|:---|:---|
-| `GET` | `/v1/events` | admin | Hub-wide event log. |
-| `GET` | `/v1/namespaces/{ns}/events` | steward | Events of the namespace. |
+## Published files (`/pub`)
 
-Both accept `after` (an event id or IRI) and `limit` (default 100, maximum 500).
-
-<Callout type="info">
-There are no list endpoints for drafts or candidates. Their ids appear in the namespace events (`draft.created`, `candidate.proposed`), which is how the console builds its index.
-</Callout>
-
----
-
-## 2. `alexandria-server` — `/pub`
-
-All routes are `GET`, public and unauthenticated.
+Every `/pub` route is a public `GET`. A client downloads releases from here without credentials.
 
 | Path | Result |
-|:---|:---|
-| `/pub/{ns}` | `303` to the head of the namespace. |
-| `/pub/{ns}/{version}/{path}` | A file of a published package. |
+| --- | --- |
+| `/pub/{ns}` | `303` to the current ODRL context, another context if there is none, or the manifest. |
+| `/pub/{ns}/profiles/odrl/{token}/{file}` | `303` to the file in the highest version in force that contains the profile. |
+| `/pub/{ns}/profiles/odrl/{token}/{profileVersion}/{file}` | `303` to the highest published release carrying that profile version. |
+| `/pub/{ns}/{version}/{path}` | A file of a published release. |
 | `/pub/{ns}/vocab/{name}` | `303` to the latest revision. |
-| `/pub/{ns}/vocab/{name}/r/{n}` | A vocabulary revision. |
+| `/pub/{ns}/vocab/{name}/r/{n}` | The bytes of one revision. |
 | `/pub/packages/{digest}/manifest.json` | A signed `PackageManifest`. |
-| `/pub/blobs/sha256/{hex}` | A blob by its SHA-256. |
-| `/pub/_vhub/v1/context.jsonld` | The JSON-LD context of Appendix A.5. |
-| `/pub/_vhub/v1/vocab.ttl` | The vocabulary of the context terms. |
+| `/pub/blobs/sha256/{hex}` | A file by its SHA-256. |
+| `/pub/_vhub/v1/context.jsonld`, `/pub/_vhub/v1/vocab.ttl` | The context and vocabulary of the Hub's own responses. |
+| `/.well-known/did.json` | The Hub's DID document when it uses `did:web`. |
 
-Redirects carry `Cache-Control: no-cache`. Every other route is immutable: `Cache-Control: public, max-age=31536000, immutable` and an `ETag` equal to the SHA-256 of the body.
+Redirects carry `Cache-Control: no-cache`, because their target changes with each release. Everything else is immutable: it carries `Cache-Control: public, max-age=31536000, immutable` and an `ETag` equal to the SHA-256 of the body. When the Hub is built with the `gui` tag, `/ui/` serves the [Console](/docs/vhub/console).
 
-When the binary is built with the `gui` tag, `/ui/` serves the [console](../vhub/console).
+## Edge Client admin listener
 
----
-
-## 3. `alexandria-client` — Admin Listener
-
-Unauthenticated, bound to its own listener. JSON responses; errors are `application/problem+json`.
+The admin listener has no authentication, which is why the sample configuration binds it to loopback. Responses are JSON and errors are problem documents.
 
 | Method | Path | Result |
-|:---|:---|:---|
-| `GET` | `/status` | State, versions and roles, last accepted listing, hub DID, rules revision, clock skew. |
-| `GET` | `/versions` | Lifecycle records with state and whether the package is held. |
-| `GET` | `/rules` | Rule set; `ETag` is the revision. |
+| --- | --- | --- |
+| `GET` | `/status` | State, versions in force and their roles, last accepted listing, Hub DID, rule-set revision and clock skew. |
+| `POST` | `/sync` | Synchronize now and return the new status. `502` if the Hub is unreachable, `422` if the listing or a package is rejected. |
+| `GET` | `/versions` | Lifecycle records, with each version's state and whether its package is held locally. |
+| `GET` | `/rules` | The rule set. The `ETag` is the revision. |
 | `PUT` | `/rules` | Replace the rule set. Requires `If-Match`. |
-| `POST` | `/rules` | Add a rule. Requires `If-Match`. `201`. |
+| `POST` | `/rules` | Add a rule. Requires `If-Match`. Returns `201`. |
 | `GET` | `/rules/{id}` | One rule. |
 | `PUT` | `/rules/{id}` | Replace one rule. Requires `If-Match`. |
-| `DELETE` | `/rules/{id}` | Delete one rule. Requires `If-Match`. `204`. |
-| `POST` | `/rules:explain` | Decision for a described request, without effects. |
-| `GET` | `/agreements/{id}` | A captured agreement with `usable`. |
-| `GET` | `/audit/reports/latest` | Latest passive audit report, or `404`. |
+| `DELETE` | `/rules/{id}` | Delete one rule. Requires `If-Match`. Returns `204`. |
+| `POST` | `/rules:explain` | The decision for a described request, without forwarding it or recording anything. |
+| `GET` | `/agreements/{id}` | A captured agreement and whether it is still `usable`. |
+| `GET` | `/audit/reports/latest` | The latest passive audit report, or `404`. |
 | `GET` | `/healthz` | `200` while the process is alive. |
-| `GET` | `/readyz` | `200` in `Active`, `Transition` or `Degraded`; `503` otherwise. |
+| `GET` | `/readyz` | `200` in `Active`, `Transition` or `Degraded`, `503` otherwise. |
 | `GET` | `/metrics` | OpenMetrics exposition. |
 
----
+The traffic listeners (`dsp-ingress`, `dsp-egress` and the optional `mgmt-ingress`) are not an API of their own. In `proxy` mode they accept DSP requests and forward them. In `validator` mode an external proxy sends them the original method, path and body, and the client answers `200` to allow or returns the rejection to relay. The [client reference](/docs/vhub/client) describes both modes.
 
-## 4. Problem Documents
+## Problem documents
+
+Every error is `application/problem+json` (RFC 9457) with a catalog `code` and a `severity`. The `type` is a stable URI built from the code.
 
 ```json
 {
@@ -130,20 +119,20 @@ Unauthenticated, bound to its own listener. JSON responses; errors are `applicat
 }
 ```
 
-| Status | Typical codes |
-|:---:|:---|
-| `400` | Unreadable request body (no catalog code). |
+A validation failure with several findings returns a single `422` problem whose `findings` array holds one entry per finding, each with its own code, path and line. The status tells you which family of codes to look for.
+
+| Status | Codes |
+| --- | --- |
+| `400` | Unreadable request body. No catalog code. |
 | `401` | `API_UNAUTHENTICATED` |
 | `403` | `API_FORBIDDEN_ROLE` |
 | `404` | `API_NOT_FOUND` |
 | `409` | `API_INVALID_STATE`, `NS_EXISTS`, `STEWARD_EXISTS`, `VOCAB_EXISTS` |
 | `412` | `API_PRECONDITION_FAILED` |
 | `413` | `VOCAB_TOO_LARGE` |
-| `422` | `NS_*`, `VOCAB_*`, `DATES_*`, `LIFECYCLE_*`, compiler findings, `RULES_*` |
+| `422` | `NS_*`, `VOCAB_*`, `DATES_*`, `LIFECYCLE_*`, compiler findings and, on the client, `RULES_*` |
 | `428` | `API_PRECONDITION_REQUIRED` |
-| `502` | `VOCAB_UPSTREAM_FAILED` |
+| `502` | `VOCAB_UPSTREAM_FAILED`, and `SYNC_UNREACHABLE` on the client's `POST /sync` |
 | `503` | `RELEASE_ABORTED`, `SIGNER_KEY_NOT_PUBLISHED` |
 
-A validation failure with several findings returns one problem whose `findings[]` holds one entry per finding.
-
-The repository ships Postman collections for both binaries in `postman/`.
+The [error catalog](/docs/vhub/error-catalog) explains each code. The repository also ships [Postman collections](/docs/development/openapi#postman-collections) that follow the tutorials.

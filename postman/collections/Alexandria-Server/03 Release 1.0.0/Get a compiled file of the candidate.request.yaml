@@ -1,0 +1,11 @@
+$kind: http-request
+method: GET
+url: '{{hubUrl}}/v1/namespaces/{{namespace}}/candidates/{{candidateId}}/files/profiles/odrl/mobility/1.0.0/schema.json'
+order: 7000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+    });

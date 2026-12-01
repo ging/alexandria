@@ -1,160 +1,231 @@
 ---
-title: "3. Edge Validation Sidecar (alexandria-client)"
-description: Connect alexandria-client to the GreenCity Mobility hub, trigger Sync now, inspect /offer rule scoping, and dry-run or proxy DSP 2025-1 contract traffic.
+title: 3. Apply the release at a connector
+description: Keep a verified copy of the release next to a connector and see how the Edge Client checks a Dataspace Protocol contract request against it.
 ---
 
-import { Steps } from 'fumadocs-ui/components/steps';
-import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
-import { Callout } from 'fumadocs-ui/components/callout';
+GreenCity has published version `1.0.0`, and anyone can download its vocabulary, schema and shapes from the Hub. A participant that wants those rules applied to its own traffic runs an Edge Client in front of its connector. The client downloads and verifies the release in the background, and checks each incoming Dataspace Protocol (DSP) message against its local copy, so a decision never waits on the Hub.
 
-# 3. Edge Validation Sidecar (`alexandria-client`)
-
-With `mobility` **`1.0.0`** live on the hub, let's bring GreenCity's edge validation sidecar (**`alexandria-client`**) online. The sidecar verifies cryptographic hub signatures once during sync, compiles an in-memory gate bundle, and validates every inbound/outbound DSP request in milliseconds **with zero network calls on the request path**.
-
-<FlowVideo
-  src="/videos/flow-03-client-sync-explain.mp4"
-  title="Flow 3 · Client Sync now, Rules (/offer scoping) & DSP Explain"
-  caption="Syncing immediately from Onboarding to Active (1.0.0), inspecting verify.select: /offer, and testing valid vs invalid DSP 2025-1 payloads in Explain."
-/>
-
-<Steps>
-
-### Configure trust and start the client
-
-Copy the **Hub DID** you grabbed in Tutorial 2 into your client config (`trust.namespace: "mobility"`, `did_config.hub_did: "did:key:..."`), then start `alexandria-client` alongside `fake-connector`:
-
-```bash
-./bin/fake-connector -listen 127.0.0.1:8282
-./bin/alexandria-client -config config/client.yaml
+```mermaid
+sequenceDiagram
+    %% Synchronization happens in the background; each message is checked locally and forwarded only if allowed.
+    participant H as Hub
+    participant E as Edge Client
+    participant P as Partner
+    participant C as Connector
+    E->>H: Fetch signed listing and packages
+    H-->>E: Credentials and files
+    E->>E: Verify signatures and digests, keep a local copy
+    P->>E: ContractRequestMessage
+    E->>E: Match a rule, run JSON Schema and SHACL locally
+    alt allowed
+        E->>C: Original bytes, unchanged
+        C-->>P: Response through the client
+    else rejected
+        E-->>P: DSP error with VHub-Verdict
+    end
 ```
 
-Before its first sync, `/readyz` returns `503` and the Console **Status** page shows **`Onboarding`**.
+## Start the client
 
-### Sync immediately (`Sync now` or `POST /sync`)
-
-<Tabs items={['Console UI', 'CLI / curl']}>
-<Tab value="Console UI">
-
-1. Switch to **Client → Status** (`g w` then `g s`).
-2. Click **Sync now** (or simply press **`r`**).
-3. The sidecar fetches the signed `VersionListing` and `1.0.0` package, verifies Ed25519 signatures and SHA-256 digests, and enters **`Active`** right away (since `1.0.0` is `initial`, `enforced_from = published_at`).
-
-</Tab>
-<Tab value="CLI / curl">
+The client trusts one Hub identity, the DID you saw as `issuer` in the version listing. Read it again and start the client in a new terminal from the repository root. `-namespace` selects the namespace to follow and `-state-dir` keeps its packages, rules and agreements together.
 
 ```bash
-export ADMINAPI=http://127.0.0.1:9090
-
-# Trigger an immediate synchronization instead of waiting for the poll interval
-curl -s -X POST "$ADMINAPI/sync" | jq '{state, head}'
-
-# Check readiness and status
-curl -i "$ADMINAPI/readyz"
-curl -s "$ADMINAPI/status" | jq '{state, head, sequence}'
+HUB_DID=$(curl --cacert var/tls/hub.crt -fsS \
+  https://127.0.0.1:8443/v1/namespaces/mobility/versions | jq -er .issuer)
+./bin/alexandria-client -config config/client.yaml -clock-file var/clock \
+  -namespace mobility -hub-did "$HUB_DID" -state-dir var/mobility-client
 ```
 
-</Tab>
-</Tabs>
+The client opens four listeners, defined in `config/client.yaml`. `9080` receives inbound DSP traffic and forwards it to the connector on `8282`. `9081` does the same for outbound traffic. `9090` is the client's own admin API, which has no authentication and is therefore bound to loopback.
 
-### Understand `Rules` and `verify.select: "/offer"`
-
-Open **Client → Rules** (`g u`) and click **`contract-request`** (or `curl -s $ADMINAPI/rules/contract-request`):
-
-- **`match`**: `POST /negotiations/{providerPid}/request` where `/@type` is `ContractRequestMessage` (or `dspace:ContractRequestMessage`).
-- **`gates`**: `["dsp_message", "policy_intake"]`.
-- **`Policy path` (`verify.select`)**: **`/offer`**. The `policy_intake` JSON Schema validates *only* the embedded `offer` sub-object, while `dsp_message` validates the full protocol envelope. SHACL shapes always run over the whole message expanded as JSON-LD, using only the contexts the package declares; their targets reach the offer's rules.
-- **`mode`**: `enforce`.
-
-### Dry-run payloads safely with **Explain**
-
-Before letting partner traffic hit the connector, test both valid and invalid `ContractRequestMessage` payloads using **Explain** (`POST /explain`):
-
-<Tabs items={['Console UI', 'CLI / curl']}>
-<Tab value="Console UI">
-
-1. Open **Client → Explain** (`g x`).
-2. Click the **`contract-request`** chip in the rule bar—Explain auto-fills a canonical **DSP 2025-1-err2** `ContractRequestMessage` (`action: "use"`, `dateTime lteq "2023-12-31T06:00Z"`).
-3. Click **Explain** (or press `⌘↵`): verdict is **`forward`**.
-4. Now change `"action"` inside `offer.permission[0]` to `"delete"` (which isn't in `mobility` `1.0.0`) and press `⌘↵`: verdict flips to **`reject`** with **`VERDICT_VIOLATION`** and exact gate findings!
-
-</Tab>
-<Tab value="CLI / curl">
+Back in your exercise shell, ask for a synchronization and look at the result.
 
 ```bash
-# Valid DSP 2025-1 ContractRequestMessage (ok -> forward)
-curl -s -X POST "$ADMINAPI/explain" -H 'Content-Type: application/json' -d '{
+ADMINAPI=http://127.0.0.1:9090
+curl -fsS -X POST "$ADMINAPI/sync" | jq '{state, versions}'
+```
+
+```json
+{
+  "state": "Active",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "manifest": "ni:///sha-256;hMOvhtNeb6fPQvGIiCxqxau2UMLQTkkrJvQEFO5k1cY",
+      "local_role": "head"
+    }
+  ]
+}
+```
+
+`Active` means the client holds a valid listing and exactly one version is in force. `head` is the newest version in force. Before accepting it, the client checked the listing's signature against the Hub DID, the manifest's signature and digest, and the SHA-256 of every file.
+
+## The rules that decide what to check
+
+The client does not check every message the same way. A rule set, seeded from `deploy/rules.seed.json` on first start, matches each request by listener, method, path and optionally fields in the body. Each rule names the gates to evaluate and a mode. Look at the rule for contract requests.
+
+```bash
+curl -fsS "$ADMINAPI/rules/contract-request" | jq '{listener, match, verify, mode}'
+```
+
+```json
+{
   "listener": "dsp-ingress",
-  "method": "POST",
-  "path": "/negotiations/urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab/request",
-  "body": {
-    "@context": ["https://w3id.org/dspace/2025/1/context.jsonld"],
-    "@type": "ContractRequestMessage",
-    "providerPid": "urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab",
-    "consumerPid": "urn:uuid:32541fe6-c580-409e-85a8-8a9a32fbe833",
-    "offer": {
-      "@type": "Offer",
-      "@id": "urn:uuid:d526561f-528e-4d5a-ae12-9a9dd9b7a815",
-      "profile": "https://mobility.example/odrl/profile/mobility",
-      "target": "urn:uuid:3dd1add8-4d2d-569e-d634-8394a8836a88",
-      "permission": [{
-        "action": "use",
-        "constraint": [{"leftOperand": "dateTime", "operator": "lteq", "rightOperand": "2023-12-31T06:00Z"}]
-      }]
-    }
-  }
-}' | jq '{action, rule, findings}'
+  "match": {
+    "method": "POST",
+    "path": "/negotiations/{providerPid}/request",
+    "body": [{ "pointer": "/@type", "one_of": ["ContractRequestMessage", "dspace:ContractRequestMessage"] }]
+  },
+  "verify": { "gates": ["dsp_message", "policy_intake"], "select": "/offer" },
+  "mode": "enforce"
+}
 ```
 
-</Tab>
-</Tabs>
+`dsp_message` runs the checks the release binds to the protocol envelope: the vendored DSP schema. `policy_intake` runs the checks bound to the policy, and `select: /offer` tells the client where the policy sits in this message. In `enforce` mode a violation rejects the message. The seed keeps most other rules in `observe` mode, which forwards without checking.
 
-### Send real traffic through `dsp-ingress` and capture an Agreement
+## Explain a decision before sending anything
 
-With everything verified in Explain, send live requests through the proxy listener (`:9080`) using our custom GreenCity action **`https://mobility.example/ns/shareTelemetry`** vs an unknown action:
+The sample request in [`examples/mobility/request.json`](https://github.com/ging/alexandria/blob/main/examples/mobility/request.json) is a contract request whose offer asks for `mob:shareTelemetry`.
+
+```json title="examples/mobility/request.json"
+{
+  "@context": [
+    "https://w3id.org/dspace/2025/1/context.jsonld",
+    "https://mobility.example/odrl/profile/mobility/context.jsonld"
+  ],
+  "@type": "ContractRequestMessage",
+  "providerPid": "urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab",
+  "consumerPid": "urn:uuid:32541fe6-c580-409e-85a8-8a9a32fbe833",
+  "callbackAddress": "https://partner.example/dsp/callback",
+  "offer": {
+    "@type": "Offer",
+    "@id": "urn:uuid:d526561f-528e-4d5a-ae12-9a9dd9b7a815",
+    "profile": "https://mobility.example/odrl/profile/mobility",
+    "target": "https://mobility.example/datasets/telemetry",
+    "permission": [
+      { "action": "https://mobility.example/ns/shareTelemetry" }
+    ]
+  }
+}
+```
+
+`POST /rules:explain` runs the full decision for a described request without forwarding it or recording anything. Wrap it in a function that takes a message on standard input.
 
 ```bash
-export INGRESS=http://127.0.0.1:9080
-
-# 1. Valid GreenCity telemetry request -> 200 OK forwarded to fake-connector
-#    (1.0.0 deprecates shareTelemetry, so the vhub.verdict event also carries the info code VERDICT_SHACL_WARNING)
-curl -s -i -X POST "$INGRESS/negotiations/urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab/request" \
-  -H 'Content-Type: application/json' -d '{
-    "@context": ["https://w3id.org/dspace/2025/1/context.jsonld"],
-    "@type": "ContractRequestMessage",
-    "providerPid": "urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab",
-    "consumerPid": "urn:uuid:32541fe6-c580-409e-85a8-8a9a32fbe833",
-    "offer": {
-      "@type": "Offer",
-      "@id": "urn:uuid:d526561f-528e-4d5a-ae12-9a9dd9b7a815",
-      "profile": "https://mobility.example/odrl/profile/mobility",
-      "target": "urn:uuid:3dd1add8-4d2d-569e-d634-8394a8836a88",
-      "permission": [{"action": "https://mobility.example/ns/shareTelemetry"}]
-    }
-  }'
-
-# 2. Disallowed action -> 400 Bad Request (VERDICT_VIOLATION), never touches connector
-curl -s -i -X POST "$INGRESS/negotiations/urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab/request" \
-  -H 'Content-Type: application/json' -d '{
-    "@context": ["https://w3id.org/dspace/2025/1/context.jsonld"],
-    "@type": "ContractRequestMessage",
-    "providerPid": "urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab",
-    "consumerPid": "urn:uuid:32541fe6-c580-409e-85a8-8a9a32fbe833",
-    "offer": {
-      "@type": "Offer",
-      "@id": "urn:uuid:d526561f-528e-4d5a-ae12-9a9dd9b7a815",
-      "profile": "https://mobility.example/odrl/profile/mobility",
-      "target": "urn:uuid:3dd1add8-4d2d-569e-d634-8394a8836a88",
-      "permission": [{"action": "delete"}]
-    }
-  }'
+REQUEST=examples/mobility/request.json
+REQUEST_PATH="/negotiations/$(jq -r .providerPid "$REQUEST")/request"
+explain() {
+  jq --arg path "$REQUEST_PATH" \
+    '{listener:"dsp-ingress", method:"POST", path:$path, body:.}' |
+    curl -fsS -H 'Content-Type: application/json' --data-binary @- "$ADMINAPI/rules:explain"
+}
+explain < "$REQUEST" | jq '.gates[] | select(.gate == "policy_intake")'
 ```
 
-When the connector later exchanges a `ContractAgreementMessage`, the client captures the agreement locally—pinned to version **`1.0.0`**—visible under **Client → Agreements** (`g g`) or `$ADMINAPI/agreements`. You can also watch live counters under **Client → Metrics** (`g m`).
+```json
+{
+  "gate": "policy_intake",
+  "mode": "enforce",
+  "evaluated": true,
+  "classification": "ok",
+  "codes": ["VERDICT_SHACL_WARNING"],
+  "matched": "1.0.0",
+  "action": "forward",
+  "findings": [
+    {
+      "slot": "odrl",
+      "source": "shacl",
+      "severity": "Warning",
+      "path": "http://www.w3.org/ns/odrl/2/action",
+      "message": "Deprecated term of profile mobility."
+    }
+  ]
+}
+```
 
-</Steps>
+The offer passes `1.0.0`, so the client would forward it. The SHACL shapes still report a warning, because the profile marks `shareTelemetry` as deprecated. The partner learns this now, long before the action is retired.
 
----
+Now ask for an action the profile does not allow.
 
-## Next Tutorial
+```bash
+jq '.offer.permission[0].action = "delete"' "$REQUEST" |
+  explain | jq '{action, findings: [.gates[].findings[]? | {source, path, message}]}'
+```
 
-What happens when GreenCity needs a breaking policy upgrade that partners cannot migrate to overnight? Let's roll out **`2.0.0`** cleanly with a grace window in **[Tutorial 4: Breaking Changes & Scenario F6](./04-breaking-changes-and-f6)**.
+```json
+{
+  "action": "reject",
+  "findings": [
+    {
+      "source": "json-schema",
+      "path": "/permission/0/action",
+      "message": "value must be one of 'shareTelemetry', 'mob:shareTelemetry', 'https://mobility.example/ns/shareTelemetry', 'use', 'odrl:use', 'http://www.w3.org/ns/odrl/2/use', … (9 allowed values)"
+    },
+    {
+      "source": "shacl",
+      "path": "http://www.w3.org/ns/odrl/2/action",
+      "message": "Action not allowed by profile mobility."
+    }
+  ]
+}
+```
+
+Both artifacts reject it, each in its own terms: the JSON Schema points at the JSON field, and the SHACL shapes point at the RDF property. The `region` signature works the same way. A constraint with `eq` passes, and one with `lt` fails because the profile only allows `eq` and `isAnyOf` for that operand.
+
+```bash
+jq '.offer.permission[0].constraint = [{"leftOperand":"mob:region","operator":"lt","rightOperand":"madrid-centro"}]' \
+  "$REQUEST" | explain | jq -c '{action, findings: [.gates[].findings[]? | .message]}'
+```
+
+```json
+{"action":"reject","findings":["value must be one of 'eq', 'odrl:eq', 'http://www.w3.org/ns/odrl/2/eq', 'isAnyOf', 'odrl:isAnyOf', 'http://www.w3.org/ns/odrl/2/isAnyOf'","Constraint mob:region: signature not respected.","Deprecated term of profile mobility."]}
+```
+
+**Client → Explain** in the Console shows the same fields, and **Rules** lets you inspect each rule.
+
+<FlowVideo src="/videos/flow-03-client-sync-explain.mp4" title="Inspect a rule and explain a request" caption="Use Client Status to synchronize, then compare the results for two offers in Explain." />
+
+## Send real messages
+
+Send the original request to the inbound listener. The client forwards the exact bytes to the connector, and the connector's answer comes back.
+
+```bash
+curl -sS -i -H 'Content-Type: application/json' --data-binary "@$REQUEST" \
+  "http://127.0.0.1:9080$REQUEST_PATH"
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"@type":"Ack","received":"POST /dsp/negotiations/urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab/request"}
+```
+
+Send the request with `delete` and the connector never sees it. The client answers with the error message DSP defines for a negotiation, so the partner's connector understands it without knowing Alexandria exists, and adds a `VHub-Verdict` header that names the gate and the code.
+
+```bash
+jq '.offer.permission[0].action = "delete"' "$REQUEST" |
+  curl -sS -i -H 'Content-Type: application/json' --data-binary @- \
+  "http://127.0.0.1:9080$REQUEST_PATH"
+```
+
+```http
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+VHub-Verdict: violation;gate=policy_intake;code="VERDICT_VIOLATION";rule="contract-request"
+
+{"@context":["https://w3id.org/dspace/2025/1/context.jsonld"],"@type":"ContractNegotiationError","code":"VERDICT_VIOLATION","consumerPid":"urn:uuid:32541fe6-c580-409e-85a8-8a9a32fbe833","providerPid":"urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab","reason":["value must be one of 'shareTelemetry', 'mob:shareTelemetry', 'https://mobility.example/ns/shareTelemetry', 'use', 'odrl:use', 'http://www.w3.org/ns/odrl/2/use', … (9 allowed values)","Action not allowed by profile mobility."]}
+```
+
+Each decision is also written to the client's event log, which is where an operator looks first when a partner reports a rejection.
+
+```bash
+tail -n 2 var/client/events.jsonl | jq -c '{rule, gate, classification, action, matched, codes}'
+```
+
+```json
+{"rule":"contract-request","gate":"policy_intake","classification":"ok","action":"forward","matched":"1.0.0","codes":["VERDICT_SHACL_WARNING"]}
+{"rule":"contract-request","gate":"policy_intake","classification":"violation","action":"reject","matched":null,"codes":["VERDICT_VIOLATION"]}
+```
+
+The next exercise [retires `shareTelemetry`](/docs/tutorials/04-breaking-changes-and-f6) and follows this same request through the change.

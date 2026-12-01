@@ -1,124 +1,41 @@
 ---
-title: Vocabulary Hub Overview (v0.3.0)
-description: Architecture overview of the Vocabulary Hub specification v0.3.0 as implemented by alexandria-server, alexandria-client and alexandriac.
+title: Overview
+description: What a data space publishes through Alexandria, what a release contains, and the ways participants use it.
 ---
 
-import { Card, Cards } from 'fumadocs-ui/components/card';
-import { Callout } from 'fumadocs-ui/components/callout';
+A data space relies on artifacts that several organizations must read the same way. Some are vocabularies: the terms the space defines and their relations to standard vocabularies such as ODRL. Some are policy profiles: which actions and constraints a policy may use and with which operators and values. Some are validation artifacts: the JSON Schema and SHACL shapes that tell a tool whether a document follows those rules. Alexandria keeps them together, gives them versions and dates, and publishes them under addresses that do not move.
 
-# Vocabulary Hub (`vhub`) — Specification v0.3.0
+## Three programs
 
-Alexandria implements **specification 0.4**: *Vocabulary Hub 0.4* (88 normative requirements, a closed catalog of 72 codes) and *Profile Language 0.4* (`alexandria.profiles/v1`, a closed catalog of 43 compiler codes).
+`alexandriac` is the compiler. It reads `alexandria.profiles/v1` YAML, checks it in five phases and writes the generated files. Authors run it locally and in CI.
 
-Two guarantees shape the design:
+`alexandria-server` is the Hub. It manages namespaces and their stewards, hosts and mirrors vocabularies and other documents (Turtle, JSON-LD, JSON Schema), turns drafts into reviewed and signed releases, and serves everything under `/pub`.
 
-1. **Determinism (`REQ-SYS-001`).** The same rules, packages, listing, message and instant always give the same classification, action and codes, on any client.
-2. **No hub on the request path (`REQ-SYS-002`).** The client decides on a message using only local, already verified state. Synchronization and DID resolution happen in the background.
+`alexandria-client` is the Edge Client. It follows one namespace, keeps a verified copy of the releases in force and checks Dataspace Protocol messages against them at a participant's connector.
 
----
+## What a release contains
 
-## Topology
+A release is described by a `SpaceProfile`. It names the ODRL profiles the space defines and the external standards it adopts, such as the Dataspace Protocol 2025-1 schemas, and binds each one to the documents it governs. A binding to the `policy_intake` gate governs the ODRL policy carried by a contract message. A binding to `dsp_message` governs the protocol envelope. A binding to `catalog_entry` governs catalog and dataset descriptions.
 
-```text
-                 OAuth 2.0 / OIDC issuer
-                 (JWKS, at+jwt tokens)
-                          │ validates bearer tokens (A1–A5)
-                          ▼
-┌──────────────────────────────────────────────────────────────────┐
-│ alexandria-server (C-HUB)                                        │
-│                                                                  │
-│  /v1  management API            /pub  immutable publication      │
-│  namespaces · stewards          vocabulary revisions             │
-│  vocabularies · drafts          package manifests and files      │
-│  candidates · versions          content-addressed blobs          │
-│  events                         /pub/_vhub/v1/context.jsonld     │
-│                                                                  │
-│  profile compiler · lifecycle dates · eddsa-jcs-2022 signer      │
-│  SQLite with immutable tables · listing re-issuance scheduler    │
-└───────────────▲──────────────────────────────▲───────────────────┘
-                │ GET /v1/namespaces/{ns}/versions   │ GET /pub/…
-                │ (signed VersionListing)            │ (manifests, files)
-                │        background synchronization  │
-┌───────────────┴──────────────────────────────┴───────────────────┐
-│ alexandria-client (C-CLI)                                        │
-│                                                                  │
-│  sync S1–S13 · hub trust V0–V4 · package store · agreements      │
-│  ─────────────── in-memory snapshot ───────────────              │
-│  dsp-ingress · dsp-egress · mgmt-ingress   →  rules, gates,      │
-│  classification, action, VHub-Verdict                            │
-│  admin listener: /status /versions /rules /agreements /metrics   │
-└───────────────────────────────┬──────────────────────────────────┘
-                                │ byte-identical forwarding
-                                ▼
-                     DSP connector (unmodified)
+```yaml
+bindings:
+  - slot: odrl
+    profile: https://mobility.example/odrl/profile/mobility
+    source: internal
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: policy_intake }
+      - { role: shacl, applies_to: policy_intake }
 ```
 
----
+When a steward approves a release, the Hub publishes the compiled files with a signed manifest. The manifest lists every file by its digest and records which bindings use it. A signed version listing tells everyone which releases exist and from which date each one applies, so a participant can download a release before it takes effect. A breaking release opens a grace window during which the previous version is still accepted for new content.
 
-## Core Concepts
+## Ways to use a release
 
-| Concept | Meaning |
-|:---|:---|
-| **Namespace** | Unit of isolation in the hub: its own stewards, vocabularies, releases, events and listing sequence. The slug `_vhub` is reserved. |
-| **Admin / steward** | The admin (a token role) creates namespaces and assigns stewards. Stewards (principals `iss` + `sub`) operate inside their namespace. |
-| **Vocabulary** | A `hosted` document uploaded to the hub or a `proxy` copy of an upstream, stored as immutable revisions. |
-| **Draft → candidate → version** | A draft is editable. Proposing it freezes a candidate. Approving the candidate publishes a version. |
-| **Release class** | `initial`, `compatible` or `breaking`, derived from the SemVer increment. |
-| **Lifecycle dates** | `published_at`, `new_content_from`, `enforced_from` and, after revocation, `revoked_from`. Once emitted they never change. |
-| **Credentials** | `VersionListing`, `VersionRecord` and `PackageManifest`: VC 2.0 documents with an `eddsa-jcs-2022` proof. |
-| **Rule** | Client-side mapping from listener, method and path to gates and a mode. |
-| **Gate** | Validation point: `dsp_message`, `policy_intake`, `catalog_entry` or `agreement_admission`. |
-| **Mode** | `observe` (silent), `shadow` (events only) or `enforce` (may reject). |
+Most consumers only need a URL. A catalog can link the vocabulary, a validation pipeline can download the JSON Schema or the SHACL shapes, a connector can load the JSON-LD context, and a person can read `spec.html`. The [Hub reference](/docs/vhub/server#finding-a-published-file) lists the routes, including ones that always point at the current version of a profile.
 
----
+Participants that want the rules applied to their own traffic run the Edge Client. It matches each message to a rule, selects the checks the release binds to that kind of message and decides whether to forward it, forward it with a warning or reject it. During a breaking change two versions can be in force, so a message that only the older version accepts is forwarded with a warning until that version's window closes.
 
-## Shared Core (`internal/core`)
+Use the [Profile Language guide](/docs/vhub/profiles-dsl) to write a profile, the [Hub reference](/docs/vhub/server) to publish it and the [Edge Client reference](/docs/vhub/client) to apply it at a connector. The [Console guide](/docs/vhub/console) shows the same information in a browser.
 
-Both binaries build on a pure, network-free core:
-
-| Package | Responsibility |
-|:---|:---|
-| `timex` | Instants, ISO 8601 durations and the injectable `Clock` port (`DP-8`). |
-| `semver` | SemVer 2.0 parsing and ordering. |
-| `canon` | RFC 8785 JSON Canonicalization Scheme. |
-| `ni` | RFC 6920 `ni:///sha-256;…` digests. |
-| `did` | `did:web` (production) and `did:key` (laboratory) parsing and DID document checks. |
-| `vc` | VC 2.0 credentials with Data Integrity `eddsa-jcs-2022` proofs (`DP-3`). |
-| `lifecycle` | Date planning, approval and revocation invariants, in-force computation and reference states. |
-| `pkgv` | Package verification: manifest, digests and file-set completeness. |
-| `codes`, `problem` | The closed catalog and RFC 9457 problem documents. |
-| `schemas` | Embedded JSON Schemas of Appendix A and the A.5 context. |
-| `jsonld` | Offline JSON-LD 1.1 expansion; the document loader never touches the network. |
-| `logx` | Structured logging helpers that attach catalog codes. |
-
----
-
-## Guides
-
-<Cards>
-  <Card
-    title="Profile Language & Compiler"
-    href="./vhub/profiles-dsl"
-    description="alexandria.profiles/v1: OdrlProfile and SpaceProfile, compilation phases (syntax, structure, resolution, evolution, artifacts) and generated artefacts."
-  />
-  <Card
-    title="alexandria-server Reference"
-    href="./vhub/server"
-    description="Namespaces, authorization, vocabularies, release lifecycle, credentials and publication."
-  />
-  <Card
-    title="alexandria-client Reference"
-    href="./vhub/client"
-    description="Synchronization, state machine, rules, gates, classification, agreements and the admin API."
-  />
-  <Card
-    title="Alexandria Console (GUI)"
-    href="./vhub/console"
-    description="Web console for both binaries: views, embedded and development modes, OIDC sign-in and the interactive fake-idp."
-  />
-  <Card
-    title="Code Catalog (F5)"
-    href="./vhub/error-catalog"
-    description="The Hub and Profile Language code catalogs."
-  />
-</Cards>
+This implementation follows [Vocabulary Hub 0.4](https://github.com/ging/alexandria/blob/main/docs/internal/spec/vocabulary-hub-0.4.md) and [Profile Language 0.4](https://github.com/ging/alexandria/blob/main/docs/internal/spec/profile-language-0.4.md). The language identifier in a YAML file is `alexandria.profiles/v1`.

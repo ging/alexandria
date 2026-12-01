@@ -1,0 +1,11 @@
+$kind: http-request
+method: GET
+url: '{{clientAdmin}}/audit/reports/latest'
+order: 7000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200 or 404', () => {
+      pm.expect([200, 404]).to.include(pm.response.code);
+    });

@@ -1,0 +1,18 @@
+$kind: http-request
+method: POST
+url: '{{hubUrl}}/v1/namespaces/{{namespace}}/stewards'
+order: 5000
+headers:
+- key: Content-Type
+  value: application/json
+body:
+  type: text
+  content: '{"iss":"{{idpUrl}}","sub":"temp","label":"Temporary steward"}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('201', () => {
+      pm.response.to.have.status(201);
+      pm.collectionVariables.set('tempStewardId', pm.response.json().id.split('/').pop());
+    });

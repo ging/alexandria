@@ -1,0 +1,14 @@
+$kind: http-request
+method: GET
+url: '{{hubUrl}}/v1/namespaces/{{namespace}}/versions'
+order: 1000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      const l = pm.response.json();
+      pm.expect(l.credentialSubject.versions.length).to.be.above(0);
+      pm.collectionVariables.set('manifestSegment', l.credentialSubject.versions[0].manifest.replace('ni:///sha-256;', ''));
+    });

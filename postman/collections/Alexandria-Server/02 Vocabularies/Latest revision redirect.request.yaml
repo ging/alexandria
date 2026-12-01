@@ -1,0 +1,14 @@
+$kind: http-request
+description: Turn off automatic redirects in Postman to see the 303.
+method: GET
+url: '{{hubUrl}}/pub/{{namespace}}/vocab/mobility-vocab'
+order: 8000
+auth:
+  type: noauth
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('303 or followed', () => {
+      pm.expect([200, 303]).to.include(pm.response.code);
+    });

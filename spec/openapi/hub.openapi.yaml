@@ -1,0 +1,907 @@
+openapi: 3.1.0
+info:
+  title: Alexandria Vocabulary Hub API
+  version: 0.4.0
+  summary: Management API (/v1) and public publication tree (/pub) of alexandria-server.
+  description: |
+    The Hub manages namespaces, stewards, vocabularies, drafts and signed releases under `/v1`,
+    and serves every published file under `/pub` without authentication.
+
+    Responses of `/v1` are compact JSON-LD (`application/ld+json`) and collections are `@graph`
+    documents. Errors are RFC 9457 problem documents whose `code` comes from the Hub catalog
+    (`spec/catalogs/hub-codes.tsv`) or, for draft validation, the profile language catalog.
+
+    Actions on a resource are expressed as a `POST` to the resource with a colon suffix, for
+    example `POST /v1/namespaces/{ns}/drafts/{id}:validate`.
+
+    Normative schemas for the signed documents are in `spec/schemas/` of the repository:
+    `versions.schema.json` (VersionListing), `version.schema.json` (VersionRecord) and
+    `manifest.schema.json` (PackageManifest).
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+externalDocs:
+  description: Hub reference
+  url: https://ging.github.io/alexandria/docs/vhub/server/
+servers:
+  - url: https://127.0.0.1:8443
+    description: Local lab (self-signed certificate in var/tls/hub.crt)
+tags:
+  - name: Namespaces
+  - name: Vocabularies
+  - name: Drafts and candidates
+  - name: Versions
+  - name: Events
+  - name: Publication
+security:
+  - bearer: []
+paths:
+  /v1/namespaces:
+    get:
+      tags: [Namespaces]
+      summary: List namespaces
+      security: [{}]
+      responses:
+        '200':
+          description: All namespaces.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/NamespaceList' }
+    post:
+      tags: [Namespaces]
+      summary: Create a namespace
+      description: Administrator only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NamespaceInput' }
+            example: { slug: mobility, title: GreenCity Mobility }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Namespace' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/namespaces/{ns}:
+    parameters: [{ $ref: '#/components/parameters/ns' }]
+    get:
+      tags: [Namespaces]
+      summary: Get a namespace
+      security: [{}]
+      responses:
+        '200':
+          description: The namespace.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Namespace' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/namespaces/{ns}/stewards:
+    parameters: [{ $ref: '#/components/parameters/ns' }]
+    get:
+      tags: [Namespaces]
+      summary: List the stewards of a namespace
+      description: Administrator or steward of the namespace.
+      responses:
+        '200':
+          description: Stewards.
+          content:
+            application/ld+json:
+              schema:
+                type: object
+                properties:
+                  '@context': { $ref: '#/components/schemas/Context' }
+                  '@graph': { type: array, items: { $ref: '#/components/schemas/Steward' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Namespaces]
+      summary: Appoint a steward
+      description: Administrator only. A steward is identified by the issuer and subject of their access token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StewardInput' }
+            example: { iss: 'http://127.0.0.1:9400', sub: sergio }
+      responses:
+        '201':
+          description: Appointed.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Steward' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/namespaces/{ns}/stewards/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { name: id, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [Namespaces]
+      summary: Remove a steward
+      description: Administrator only.
+      responses:
+        '204': { description: Removed. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/namespaces/{ns}/vocabularies:
+    parameters: [{ $ref: '#/components/parameters/ns' }]
+    get:
+      tags: [Vocabularies]
+      summary: List vocabularies with their revisions
+      security: [{}]
+      responses:
+        '200':
+          description: Vocabularies.
+          content:
+            application/ld+json:
+              schema:
+                type: object
+                properties:
+                  '@context': { $ref: '#/components/schemas/Context' }
+                  '@graph': { type: array, items: { $ref: '#/components/schemas/Vocabulary' } }
+    post:
+      tags: [Vocabularies]
+      summary: Register a vocabulary
+      description: Steward of the namespace. A `proxy` vocabulary is fetched from `upstream` on registration.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VocabularyInput' }
+            example: { name: mobility-vocab, kind: hosted, media_type: text/turtle }
+      responses:
+        '201':
+          description: Registered.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Vocabulary' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '502': { $ref: '#/components/responses/UpstreamFailed' }
+  /v1/namespaces/{ns}/vocabularies/{name}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/name' }
+    get:
+      tags: [Vocabularies]
+      summary: Get a vocabulary
+      security: [{}]
+      responses:
+        '200':
+          description: The vocabulary and its revisions.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Vocabulary' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/namespaces/{ns}/vocabularies/{name}:refresh:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/name' }
+    post:
+      tags: [Vocabularies]
+      summary: Fetch a proxy vocabulary again
+      description: Steward of the namespace. `201` when the upstream bytes changed, `200` when they did not.
+      responses:
+        '200':
+          description: Unchanged; the latest revision.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Revision' }
+        '201':
+          description: New revision.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Revision' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '502': { $ref: '#/components/responses/UpstreamFailed' }
+  /v1/namespaces/{ns}/vocabularies/{name}/content:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/name' }
+    put:
+      tags: [Vocabularies]
+      summary: Upload the content of a hosted vocabulary
+      description: |
+        Steward of the namespace. The body must match the vocabulary's media type and parse.
+        `201` creates a new revision; `200` means the bytes equal the latest revision.
+        `If-Match` with the latest digest is optional and detects a concurrent upload.
+      parameters:
+        - { $ref: '#/components/parameters/ifMatchOptional' }
+      requestBody:
+        required: true
+        content:
+          text/turtle: { schema: { type: string } }
+          application/ld+json: { schema: { type: object } }
+          application/json: { schema: { type: object } }
+          application/schema+json: { schema: { type: object } }
+      responses:
+        '200':
+          description: Unchanged.
+          headers: { ETag: { schema: { type: string } } }
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Revision' }
+        '201':
+          description: New revision.
+          headers: { ETag: { schema: { type: string } } }
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Revision' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/namespaces/{ns}/drafts:
+    parameters: [{ $ref: '#/components/parameters/ns' }]
+    post:
+      tags: [Drafts and candidates]
+      summary: Create a draft
+      description: Steward of the namespace. The body is a YAML stream with one SpaceProfile and its OdrlProfiles.
+      requestBody:
+        required: true
+        content:
+          application/yaml:
+            schema: { type: string }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            ETag: { schema: { type: string } }
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Draft' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/namespaces/{ns}/drafts/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/id' }
+    get:
+      tags: [Drafts and candidates]
+      summary: Get a draft
+      responses:
+        '200':
+          description: The draft.
+          headers: { ETag: { schema: { type: string } } }
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Draft' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Drafts and candidates]
+      summary: Replace a draft
+      parameters:
+        - { $ref: '#/components/parameters/ifMatch' }
+      requestBody:
+        required: true
+        content:
+          application/yaml:
+            schema: { type: string }
+      responses:
+        '200':
+          description: Replaced.
+          headers: { ETag: { schema: { type: string } } }
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Draft' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+  /v1/namespaces/{ns}/drafts/{id}:validate:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/id' }
+    post:
+      tags: [Drafts and candidates]
+      summary: Validate a draft
+      description: Compiles the draft and compares it with the latest release. Changes nothing.
+      responses:
+        '200':
+          description: The report. `valid` is false when there is at least one error finding.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/ValidationReport' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/namespaces/{ns}/drafts/{id}:propose:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/id' }
+    post:
+      tags: [Drafts and candidates]
+      summary: Propose a candidate
+      description: Freezes the compiled draft into a candidate with its files, differences, class and planned dates.
+      responses:
+        '201':
+          description: The candidate.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Candidate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/namespaces/{ns}/candidates/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/id' }
+    get:
+      tags: [Drafts and candidates]
+      summary: Get a candidate
+      responses:
+        '200':
+          description: The candidate.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Candidate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/namespaces/{ns}/candidates/{id}/files/{path}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/id' }
+      - name: path
+        in: path
+        required: true
+        description: Path of the file inside the package, for example `profiles/odrl/mobility/1.0.0/schema.json`.
+        schema: { type: string }
+    get:
+      tags: [Drafts and candidates]
+      summary: Read a compiled file of a candidate
+      responses:
+        '200':
+          description: The bytes, with the file's media type.
+          content:
+            '*/*': { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/namespaces/{ns}/candidates/{id}:approve:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/id' }
+    post:
+      tags: [Drafts and candidates]
+      summary: Approve and publish a candidate
+      description: Signs the manifest and the version record, fixes the dates and publishes the files.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                grace_window:
+                  type: string
+                  description: ISO 8601 duration. Breaking releases only, at least `min_grace_window`.
+            example: {}
+      responses:
+        '201':
+          description: The signed version record.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/VersionRecord' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/ReleaseAborted' }
+  /v1/namespaces/{ns}/candidates/{id}:reject:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/id' }
+    post:
+      tags: [Drafts and candidates]
+      summary: Reject a candidate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                comment: { type: string }
+      responses:
+        '200':
+          description: The rejected candidate.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/Candidate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/namespaces/{ns}/versions:
+    parameters: [{ $ref: '#/components/parameters/ns' }]
+    get:
+      tags: [Versions]
+      summary: Get the signed version listing
+      security: [{}]
+      description: '`404` until the first release. Served with `Cache-Control: no-cache`.'
+      responses:
+        '200':
+          description: The VersionListing credential.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/VersionListing' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/namespaces/{ns}/versions/{version}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/version' }
+    get:
+      tags: [Versions]
+      summary: Get a signed version record
+      security: [{}]
+      responses:
+        '200':
+          description: The VersionRecord credential.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/VersionRecord' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/namespaces/{ns}/versions/{version}:revoke:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/version' }
+    post:
+      tags: [Versions]
+      summary: Revoke a version
+      description: Steward of the namespace. Revocation also stops transfers under agreements made with this version once `revoked_from` is reached.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [justification]
+              properties:
+                justification: { type: string }
+                revoked_from:
+                  type: string
+                  format: date-time
+                  description: Defaults to the request time plus the propagation window; cannot be earlier.
+            example: { justification: mob:shareTelemetry exposed precise vehicle positions }
+      responses:
+        '200':
+          description: The new version record.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/VersionRecord' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/events:
+    get:
+      tags: [Events]
+      summary: Hub-wide event log
+      description: Administrator only.
+      parameters:
+        - { $ref: '#/components/parameters/after' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200':
+          description: Events in order.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/EventList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/namespaces/{ns}/events:
+    parameters: [{ $ref: '#/components/parameters/ns' }]
+    get:
+      tags: [Events]
+      summary: Events of a namespace
+      description: Steward of the namespace.
+      parameters:
+        - { $ref: '#/components/parameters/after' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200':
+          description: Events in order.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/EventList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /pub/{ns}:
+    parameters: [{ $ref: '#/components/parameters/ns' }]
+    get:
+      tags: [Publication]
+      summary: Namespace root
+      security: [{}]
+      description: Redirects to the current ODRL context, another context if there is none, or the manifest.
+      responses:
+        '303': { $ref: '#/components/responses/Redirect' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /pub/{ns}/profiles/odrl/{token}/{file}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { name: token, in: path, required: true, schema: { type: string }, example: mobility }
+      - { name: file, in: path, required: true, schema: { type: string }, example: schema.json }
+    get:
+      tags: [Publication]
+      summary: A profile file in the newest version in force
+      security: [{}]
+      responses:
+        '303': { $ref: '#/components/responses/Redirect' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /pub/{ns}/profiles/odrl/{token}/{profileVersion}/{file}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { name: token, in: path, required: true, schema: { type: string } }
+      - { name: profileVersion, in: path, required: true, schema: { type: string } }
+      - { name: file, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Publication]
+      summary: A file of a given profile version
+      description: Redirects to the highest published release carrying that profile version.
+      security: [{}]
+      responses:
+        '303': { $ref: '#/components/responses/Redirect' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /pub/{ns}/{version}/{path}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/version' }
+      - { name: path, in: path, required: true, schema: { type: string }, example: profiles/odrl/mobility/1.0.0/shapes.ttl }
+    get:
+      tags: [Publication]
+      summary: An immutable file of a release
+      security: [{}]
+      responses:
+        '200': { $ref: '#/components/responses/Immutable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /pub/{ns}/vocab/{name}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/name' }
+    get:
+      tags: [Publication]
+      summary: Latest revision of a vocabulary
+      security: [{}]
+      responses:
+        '303': { $ref: '#/components/responses/Redirect' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /pub/{ns}/vocab/{name}/r/{n}:
+    parameters:
+      - { $ref: '#/components/parameters/ns' }
+      - { $ref: '#/components/parameters/name' }
+      - { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      tags: [Publication]
+      summary: Bytes of a vocabulary revision
+      security: [{}]
+      responses:
+        '200': { $ref: '#/components/responses/Immutable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /pub/packages/{digest}/manifest.json:
+    parameters:
+      - name: digest
+        in: path
+        required: true
+        description: The manifest digest without the `ni:///sha-256;` prefix (base64url).
+        schema: { type: string }
+    get:
+      tags: [Publication]
+      summary: A signed package manifest
+      security: [{}]
+      responses:
+        '200':
+          description: The PackageManifest credential.
+          content:
+            application/ld+json:
+              schema: { $ref: '#/components/schemas/PackageManifest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /pub/blobs/sha256/{hex}:
+    parameters:
+      - name: hex
+        in: path
+        required: true
+        description: SHA-256 of the file in lowercase hexadecimal.
+        schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+    get:
+      tags: [Publication]
+      summary: A file by its digest
+      security: [{}]
+      responses:
+        '200': { $ref: '#/components/responses/Immutable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /pub/_vhub/v1/context.jsonld:
+    get:
+      tags: [Publication]
+      summary: JSON-LD context of the Hub's own documents
+      security: [{}]
+      responses:
+        '200': { $ref: '#/components/responses/Immutable' }
+  /pub/_vhub/v1/vocab.ttl:
+    get:
+      tags: [Publication]
+      summary: Vocabulary of the Hub's own terms
+      security: [{}]
+      responses:
+        '200': { $ref: '#/components/responses/Immutable' }
+  /.well-known/did.json:
+    get:
+      tags: [Publication]
+      summary: DID document of a did:web Hub
+      security: [{}]
+      responses:
+        '200':
+          description: The DID document, with the signing keys under `assertionMethod`.
+          content:
+            application/did+json: { schema: { type: object } }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT (at+jwt)
+      description: An OAuth 2.0 access token from an issuer listed in `auth.issuers`, with the configured audience.
+  parameters:
+    ns: { name: ns, in: path, required: true, description: Namespace slug, schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}$' }, example: mobility }
+    name: { name: name, in: path, required: true, description: Vocabulary name, schema: { type: string }, example: mobility-vocab }
+    id: { name: id, in: path, required: true, schema: { type: string } }
+    version: { name: version, in: path, required: true, schema: { type: string }, example: 1.0.0 }
+    ifMatch: { name: If-Match, in: header, required: true, description: The ETag of the state the change is based on, schema: { type: string } }
+    ifMatchOptional: { name: If-Match, in: header, required: false, schema: { type: string } }
+    after: { name: after, in: query, description: Return events after this event identifier, schema: { type: string } }
+    limit: { name: limit, in: query, description: 'Default 100, maximum 500', schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+  responses:
+    Redirect:
+      description: 'See other. `Cache-Control: no-cache`.'
+      headers:
+        Location: { schema: { type: string } }
+    Immutable:
+      description: 'The bytes. `Cache-Control: public, max-age=31536000, immutable` and an `ETag` equal to the SHA-256 of the body.'
+      headers:
+        ETag: { schema: { type: string } }
+      content:
+        '*/*': { schema: { type: string, format: binary } }
+    Unauthenticated: { description: API_UNAUTHENTICATED, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Forbidden: { description: API_FORBIDDEN_ROLE, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    NotFound: { description: API_NOT_FOUND, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Conflict: { description: 'API_INVALID_STATE, NS_EXISTS, STEWARD_EXISTS or VOCAB_EXISTS', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    PreconditionFailed: { description: API_PRECONDITION_FAILED, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    PreconditionRequired: { description: API_PRECONDITION_REQUIRED, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    TooLarge: { description: VOCAB_TOO_LARGE, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Unprocessable: { description: 'NS_*, VOCAB_*, DATES_*, LIFECYCLE_* or profile language codes in `findings`', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    UpstreamFailed: { description: VOCAB_UPSTREAM_FAILED, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    ReleaseAborted: { description: 'RELEASE_ABORTED or SIGNER_KEY_NOT_PUBLISHED. The candidate stays open.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  schemas:
+    Context:
+      description: The Hub context URL, or the VC 2.0 context plus the Hub context for credentials.
+      oneOf:
+        - { type: string, format: uri }
+        - { type: array, items: { type: string, format: uri } }
+    Digest:
+      type: string
+      description: RFC 6920 named information, `ni:///sha-256;<base64url>`.
+      pattern: '^ni:///sha-256;[A-Za-z0-9_-]{43}$'
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        '@context': { $ref: '#/components/schemas/Context' }
+        type: { type: string, format: uri, example: 'https://w3id.org/alexandria-vhub/problems#API_FORBIDDEN_ROLE' }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string }
+        severity: { type: string, enum: [error, warning, info] }
+        path: { type: string, description: JSON Pointer of the problem in the submitted document }
+        line: { type: integer }
+        findings: { type: array, items: { $ref: '#/components/schemas/Finding' } }
+    Finding:
+      type: object
+      properties:
+        code: { type: string, example: VERSION_BUMP_TOO_LOW }
+        severity: { type: string, enum: [error, warning] }
+        detail: { type: string }
+        path: { type: string }
+        line: { type: integer }
+    NamespaceInput:
+      type: object
+      required: [slug]
+      properties:
+        slug: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}$', description: 'Unique and immutable. `_vhub`, `packages` and `blobs` are reserved.' }
+        title: { type: string }
+        description: { type: string }
+    Namespace:
+      type: object
+      properties:
+        '@context': { $ref: '#/components/schemas/Context' }
+        id: { type: string, format: uri }
+        type: { const: Namespace }
+        slug: { type: string }
+        title: { type: string }
+        description: { type: string }
+        created_at: { type: string, format: date-time }
+    NamespaceList:
+      type: object
+      properties:
+        '@context': { $ref: '#/components/schemas/Context' }
+        '@graph': { type: array, items: { $ref: '#/components/schemas/Namespace' } }
+    StewardInput:
+      type: object
+      required: [iss, sub]
+      properties:
+        iss: { type: string, format: uri }
+        sub: { type: string }
+        label: { type: string }
+    Steward:
+      type: object
+      properties:
+        id: { type: string, format: uri }
+        type: { const: Steward }
+        iss: { type: string }
+        sub: { type: string }
+        label: { type: string }
+        assigned_at: { type: string, format: date-time }
+        assigned_by: { type: string }
+    VocabularyInput:
+      type: object
+      required: [name, kind, media_type]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [hosted, proxy] }
+        media_type: { type: string, enum: [text/turtle, application/ld+json, application/json, application/schema+json] }
+        upstream: { type: string, format: uri, description: Required for proxy vocabularies }
+        title: { type: string }
+        description: { type: string }
+    Vocabulary:
+      type: object
+      properties:
+        '@context': { $ref: '#/components/schemas/Context' }
+        id: { type: string, format: uri }
+        type: { const: Vocabulary }
+        name: { type: string }
+        kind: { type: string, enum: [hosted, proxy] }
+        media_type: { type: string }
+        upstream: { type: string, format: uri }
+        revisions: { type: array, items: { $ref: '#/components/schemas/Revision' } }
+    Revision:
+      type: object
+      properties:
+        id: { type: string, format: uri, description: 'The public URL, `/pub/{ns}/vocab/{name}/r/{n}`' }
+        type: { const: Revision }
+        n: { type: integer }
+        size: { type: integer }
+        digest: { $ref: '#/components/schemas/Digest' }
+        created_at: { type: string, format: date-time }
+        created_by: { type: string }
+    Draft:
+      type: object
+      properties:
+        '@context': { $ref: '#/components/schemas/Context' }
+        id: { type: string, format: uri }
+        namespace: { type: string, format: uri }
+        rev: { type: integer }
+        document: { type: string, description: The YAML bundle }
+    ValidationReport:
+      type: object
+      properties:
+        valid: { type: boolean }
+        class: { type: string, enum: [initial, compatible, breaking, ''] }
+        findings: { type: array, items: { $ref: '#/components/schemas/Finding' } }
+        required_bump: { type: string, enum: [PATCH, MINOR, MAJOR] }
+        suggested_version: { type: string }
+    PackageFile:
+      type: object
+      properties:
+        path: { type: string }
+        media_type: { type: string }
+        digest: { $ref: '#/components/schemas/Digest' }
+        role: { type: string, enum: [json-schema, shacl, context, other] }
+        slot: { type: string }
+        url: { type: string, format: uri }
+        applies_to: { type: array, items: { type: string, enum: [dsp_message, policy_intake, catalog_entry] } }
+    Candidate:
+      type: object
+      properties:
+        '@context': { $ref: '#/components/schemas/Context' }
+        id: { type: string, format: uri }
+        namespace: { type: string, format: uri }
+        version: { type: string }
+        state: { type: string, enum: [open, approved, rejected] }
+        class: { type: string, enum: [initial, compatible, breaking] }
+        diff: { type: array, items: { type: string }, example: ['added profiles/odrl/mobility/2.0.0/schema.json'] }
+        files: { type: array, items: { $ref: '#/components/schemas/PackageFile' } }
+        lifecycle: { type: object, description: The effective lifecycle parameters }
+        planned: { $ref: '#/components/schemas/VersionEntry' }
+        proposed_at: { type: string, format: date-time }
+    VersionEntry:
+      type: object
+      properties:
+        id: { type: string, format: uri }
+        namespace: { type: string, format: uri }
+        version: { type: string }
+        class: { type: string, enum: [initial, compatible, breaking] }
+        manifest: { $ref: '#/components/schemas/Digest' }
+        published_at: { type: string, format: date-time }
+        new_content_from: { type: string, format: date-time }
+        enforced_from: { type: string, format: date-time }
+        revoked_from: { type: [string, 'null'], format: date-time }
+    Proof:
+      type: object
+      properties:
+        type: { const: DataIntegrityProof }
+        cryptosuite: { const: eddsa-jcs-2022 }
+        proofPurpose: { const: assertionMethod }
+        verificationMethod: { type: string }
+        created: { type: string, format: date-time }
+        proofValue: { type: string }
+    Credential:
+      type: object
+      required: ['@context', type, issuer, credentialSubject, proof]
+      properties:
+        '@context': { $ref: '#/components/schemas/Context' }
+        type: { type: array, items: { type: string } }
+        issuer: { type: string, description: The Hub DID }
+        validFrom: { type: string, format: date-time }
+        validUntil: { type: string, format: date-time }
+        proof: { $ref: '#/components/schemas/Proof' }
+    VersionRecord:
+      allOf:
+        - { $ref: '#/components/schemas/Credential' }
+        - type: object
+          properties:
+            credentialSubject: { $ref: '#/components/schemas/VersionEntry' }
+    VersionListing:
+      allOf:
+        - { $ref: '#/components/schemas/Credential' }
+        - type: object
+          properties:
+            credentialSubject:
+              type: object
+              properties:
+                id: { type: string, format: uri }
+                namespace: { type: string, format: uri }
+                sequence: { type: integer, description: Increases with every listing }
+                versions: { type: array, items: { $ref: '#/components/schemas/VersionEntry' } }
+    PackageManifest:
+      allOf:
+        - { $ref: '#/components/schemas/Credential' }
+        - type: object
+          properties:
+            credentialSubject:
+              type: object
+              properties:
+                id: { type: string }
+                namespace: { type: string, format: uri }
+                version: { type: string }
+                files: { type: array, items: { $ref: '#/components/schemas/PackageFile' } }
+                lifecycle: { type: object }
+                profiles: { type: array, items: { type: object } }
+                slots: { type: array, items: { type: object } }
+    Event:
+      type: object
+      properties:
+        id: { type: string, format: uri }
+        type: { type: string, example: candidate.approved }
+        ts: { type: string, format: date-time }
+        namespace: { type: string, format: uri }
+        principal: { type: string }
+        subject: { type: string }
+    EventList:
+      type: object
+      properties:
+        '@context': { $ref: '#/components/schemas/Context' }
+        '@graph': { type: array, items: { $ref: '#/components/schemas/Event' } }

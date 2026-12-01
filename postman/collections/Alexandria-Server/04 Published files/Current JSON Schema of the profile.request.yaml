@@ -1,0 +1,12 @@
+$kind: http-request
+description: Follows to the newest version in force that contains the profile.
+method: GET
+url: '{{hubUrl}}/pub/{{namespace}}/profiles/odrl/mobility/schema.json'
+order: 4000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('303 or followed', () => {
+      pm.expect([200, 303]).to.include(pm.response.code);
+    });

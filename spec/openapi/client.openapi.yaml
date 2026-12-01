@@ -1,0 +1,378 @@
+openapi: 3.1.0
+info:
+  title: Alexandria Edge Client admin API
+  version: 0.4.0
+  summary: The admin listener of alexandria-client.
+  description: |
+    The admin listener reports what the client holds, lets an operator change the rule set and
+    explains decisions without forwarding anything. It has no authentication, so bind it to
+    loopback or a private network.
+
+    The traffic listeners (`dsp-ingress`, `dsp-egress`, `mgmt-ingress`) are not described here:
+    they accept Dataspace Protocol requests and forward them to the connector, or, in `validator`
+    mode, answer an external proxy with `200` to allow or with the rejection to relay.
+
+    Errors are RFC 9457 problem documents with a code from the Hub catalog
+    (`spec/catalogs/hub-codes.tsv`). The rule set follows `spec/schemas/rules.schema.json`.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+externalDocs:
+  description: Edge Client reference
+  url: https://ging.github.io/alexandria/docs/vhub/client/
+servers:
+  - url: http://127.0.0.1:9090
+    description: Local lab
+tags:
+  - name: Status
+  - name: Rules
+  - name: Agreements and audit
+  - name: Health
+paths:
+  /status:
+    get:
+      tags: [Status]
+      summary: State of the client
+      responses:
+        '200':
+          description: State, versions in force, last accepted listing, Hub DID, rule set and clock skew.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Status' }
+  /sync:
+    post:
+      tags: [Status]
+      summary: Synchronize now
+      description: Fetches and verifies the listing and any missing package, then returns the new status.
+      responses:
+        '200':
+          description: The status after synchronization.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Status' }
+        '422':
+          description: The listing or a package was rejected (`SYNC_*`). The previous copy stays in use.
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+        '502':
+          description: SYNC_UNREACHABLE.
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+  /versions:
+    get:
+      tags: [Status]
+      summary: Versions known to the client
+      responses:
+        '200':
+          description: One entry per version in the accepted listing.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LocalVersion' }
+  /rules:
+    get:
+      tags: [Rules]
+      summary: The rule set
+      responses:
+        '200':
+          description: The rule set. The `ETag` is its revision.
+          headers: { ETag: { schema: { type: string } } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuleSet' }
+    put:
+      tags: [Rules]
+      summary: Replace the rule set
+      parameters: [{ $ref: '#/components/parameters/ifMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RuleSet' }
+      responses:
+        '200': { $ref: '#/components/responses/RuleSet' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/InvalidRules' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+    post:
+      tags: [Rules]
+      summary: Add a rule
+      parameters: [{ $ref: '#/components/parameters/ifMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Rule' }
+      responses:
+        '201': { $ref: '#/components/responses/RuleSet' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/InvalidRules' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+  /rules/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, example: contract-request }
+    get:
+      tags: [Rules]
+      summary: One rule
+      responses:
+        '200':
+          description: The rule.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rule' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Rules]
+      summary: Replace one rule
+      parameters: [{ $ref: '#/components/parameters/ifMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Rule' }
+      responses:
+        '200': { $ref: '#/components/responses/RuleSet' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/InvalidRules' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+    delete:
+      tags: [Rules]
+      summary: Delete one rule
+      parameters: [{ $ref: '#/components/parameters/ifMatch' }]
+      responses:
+        '204': { description: Deleted. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+  /rules:explain:
+    post:
+      tags: [Rules]
+      summary: Explain a decision without effects
+      description: Runs the same decision as the request path for a described request. Nothing is forwarded, recorded or emitted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [listener, method, path]
+              properties:
+                listener: { type: string, enum: [dsp-ingress, dsp-egress, mgmt-ingress] }
+                method: { type: string, example: POST }
+                path: { type: string, example: /negotiations/urn:uuid:a343fcbf-99fc-4ce8-8e9b-148c97605aab/request }
+                body: { description: The message, as JSON }
+      responses:
+        '200':
+          description: The decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Explanation' }
+  /agreements/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, example: 'urn:uuid:7f3e2a10-5c4b-4d8e-9f61-2b0c8d4e1a77' }
+    get:
+      tags: [Agreements and audit]
+      summary: A captured agreement
+      responses:
+        '200':
+          description: The agreement and whether it still authorizes transfers.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Agreement' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /audit/reports/latest:
+    get:
+      tags: [Agreements and audit]
+      summary: Latest passive audit report
+      description: Findings the newest verified release would produce on recently observed catalog responses.
+      responses:
+        '200':
+          description: The report.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generated_at: { type: string, format: date-time }
+                  version: { type: string }
+                  entries: { type: array, items: { type: object } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness
+      responses:
+        '200': { description: The process is running. }
+  /readyz:
+    get:
+      tags: [Health]
+      summary: Readiness
+      responses:
+        '200': { description: 'State is Active, Transition or Degraded.' }
+        '503': { description: 'State is Onboarding or FailClosed.' }
+  /metrics:
+    get:
+      tags: [Health]
+      summary: OpenMetrics exposition
+      responses:
+        '200':
+          description: Counters of classifications, age of the listing and request latency.
+          content:
+            text/plain: { schema: { type: string } }
+components:
+  parameters:
+    ifMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The rule-set revision the change is based on, as returned in `ETag`.
+      schema: { type: string, example: '"3"' }
+  responses:
+    RuleSet:
+      description: The new rule set.
+      headers: { ETag: { schema: { type: string } } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RuleSet' }
+    InvalidRules:
+      description: 'RULES_*: the change would make the rule set invalid. The previous set stays in place.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    NotFound:
+      description: API_NOT_FOUND
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    PreconditionFailed:
+      description: API_PRECONDITION_FAILED
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    PreconditionRequired:
+      description: API_PRECONDITION_REQUIRED
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string }
+        severity: { type: string }
+    Status:
+      type: object
+      properties:
+        namespace: { type: string, format: uri }
+        state: { type: string, enum: [Onboarding, Active, Transition, Degraded, FailClosed] }
+        versions:
+          type: array
+          items:
+            type: object
+            properties:
+              version: { type: string }
+              manifest: { type: string }
+              local_role: { type: string, enum: [head, in_force, scheduled, retained] }
+        last_accepted_listing:
+          type: [object, 'null']
+          properties:
+            sequence: { type: integer }
+            valid_from: { type: string, format: date-time }
+            valid_until: { type: string, format: date-time }
+        hub_did:
+          type: object
+          properties:
+            did: { type: string }
+            resolved_at: { type: string, format: date-time }
+        rules:
+          type: object
+          properties:
+            revision: { type: integer }
+            count: { type: integer }
+        clock_skew_estimate_ms: { type: integer }
+    LocalVersion:
+      type: object
+      properties:
+        id: { type: string, format: uri }
+        namespace: { type: string, format: uri }
+        version: { type: string }
+        manifest: { type: string }
+        class: { type: string, enum: [initial, compatible, breaking] }
+        published_at: { type: string, format: date-time }
+        new_content_from: { type: string, format: date-time }
+        enforced_from: { type: string, format: date-time }
+        revoked_from: { type: [string, 'null'], format: date-time }
+        state: { type: string, example: Published }
+        retained: { type: boolean, description: Whether the package is held locally }
+    Rule:
+      type: object
+      description: One rule. The normative schema is spec/schemas/rules.schema.json.
+      required: [id, priority, listener, match, verify, mode]
+      properties:
+        id: { type: string }
+        priority: { type: integer }
+        listener: { type: string, enum: [dsp-ingress, dsp-egress, mgmt-ingress] }
+        match:
+          type: object
+          properties:
+            method: { type: string }
+            path: { type: string, example: '/negotiations/{providerPid}/request' }
+            body:
+              type: array
+              items:
+                type: object
+                properties:
+                  pointer: { type: string }
+                  one_of: { type: array, items: { type: string } }
+        message: { type: string, example: ContractRequestMessage }
+        verify:
+          type: object
+          properties:
+            gates: { type: array, items: { type: string, enum: [dsp_message, policy_intake, agreement_admission, catalog_entry] } }
+            select: { type: string, description: JSON Pointer of the policy inside the message, example: /offer }
+        mode: { type: string, enum: [observe, shadow, enforce] }
+    RuleSet:
+      type: object
+      properties:
+        revision: { type: integer }
+        rules: { type: array, items: { $ref: '#/components/schemas/Rule' } }
+    Finding:
+      type: object
+      properties:
+        slot: { type: string }
+        source: { type: string, enum: [json-schema, shacl] }
+        severity: { type: string, enum: [Violation, Warning, Info] }
+        focus: { type: string }
+        path: { type: string }
+        message: { type: string }
+    Explanation:
+      type: object
+      properties:
+        rule: { type: string }
+        rules_revision: { type: integer }
+        state: { type: string }
+        action: { type: string, enum: [forward, forward-notice, reject] }
+        code: { type: string }
+        vhub_verdict: { type: string, description: The VHub-Verdict header the request would receive }
+        gates:
+          type: array
+          items:
+            type: object
+            properties:
+              gate: { type: string }
+              mode: { type: string }
+              evaluated: { type: boolean }
+              classification: { type: [string, 'null'], enum: [ok, warning, violation, null] }
+              codes: { type: array, items: { type: string } }
+              matched: { type: [string, 'null'], description: The version that accepted the message }
+              action: { type: string }
+              findings: { type: array, items: { $ref: '#/components/schemas/Finding' } }
+    Agreement:
+      type: object
+      properties:
+        agreement_id: { type: string }
+        provider_pid: { type: string }
+        consumer_pid: { type: string }
+        role: { type: string, enum: [provider, consumer] }
+        version: { type: string, description: The version that accepted the agreement }
+        manifest: { type: string }
+        declared_profile: { type: string, format: uri }
+        recorded_at: { type: string, format: date-time }
+        source: { type: string }
+        usable: { type: boolean }

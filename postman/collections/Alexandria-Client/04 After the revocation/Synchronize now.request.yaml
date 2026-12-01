@@ -1,0 +1,11 @@
+$kind: http-request
+method: POST
+url: '{{clientAdmin}}/sync'
+order: 1000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+    });

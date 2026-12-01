@@ -1,85 +1,90 @@
 ---
-title: Bounded Contexts
-description: "The server and client bounded contexts of Alexandria: their domain, use cases and ports."
+title: Bounded contexts
+description: What the Hub and the Edge Client each do, which use cases implement it and which ports they depend on.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+The Hub and the Edge Client have the same internal shape: `domain/`, `app/`, `adapters/` and a `module.go` that wires them. The binaries and the in-process tests build a module the same way, so a test exercises the same wiring that runs in production.
 
-# Bounded Contexts
+## The Hub (`internal/server`)
 
-Each side is a self-contained module with the same internal shape: `domain/`, `app/`, `adapters/` and a `module.go` that wires them. The standalone binaries and the in-process tests build the module the same way.
+The Hub turns a steward's YAML into a signed release and serves it. The domain holds namespaces, stewards, vocabularies and their revisions, drafts, candidates and events. Authorization is a pure function of the operation, the principal and the namespace's steward list.
 
----
+A release passes through four use cases. The diagram follows a draft from the author's first edit to a client download.
 
-## Server (`internal/server`)
+```mermaid
+flowchart TB
+    %% A draft moves through Authoring and Release; Listing signs what was released and Publication serves it.
+    Draft["Authoring: edit, validate, propose"] --> Candidate["Candidate frozen with its files"]
+    Candidate --> Release["Release: plan dates, sign, persist"]
+    Release --> Listing["Listing: sign the version listing"]
+    Listing --> Pub["Publication: serve /pub"]
+    Pub --> Client["Edge Client downloads"]
+```
 
-### Domain
-
-`Namespace`, `Steward`, `Principal`, `Vocabulary` and `Revision`, `Draft`, `Candidate`, `Event`, and the authorization decision of §3.5 as a pure function of the operation, the principal and steward membership.
-
-### Use cases (`app`)
+Approval changes nothing visible until the release is persisted. If signing or storage fails, the candidate stays open and `/pub` keeps serving the previous state. The Listing use case refuses to sign until it has found the active key in the Hub's own DID document, so a misconfigured key stops a release instead of producing credentials that no client can verify.
 
 | Use case | Responsibility |
-|:---|:---|
-| `Namespaces` | Create and read namespaces; assign, list and remove stewards. |
-| `Vocabularies` / vocabulary reader | Register vocabularies, store content, refresh proxies; a separate read path with no upstream fetcher. |
-| `Authoring` | Drafts: create, replace under `If-Match`, validate, propose. |
-| `Release` | Approve or reject a candidate; plan dates, check invariants, publish and sign. |
-| `Revocation` | Revoke a version under `REV-1`–`REV-4` and issue a listing. |
-| `Listing` | Issue and serve the signed listing and records. |
-| `Publication` | Resolve `/pub` routes. |
-| `Query` | Events and candidates. |
+| --- | --- |
+| `Namespaces` | Create and read namespaces, and assign, list and remove stewards. |
+| `Vocabularies`, `VocabReader` | Register vocabularies, store revisions and refresh proxies. The reader has no fetcher, so an anonymous read never triggers an upstream request. |
+| `Authoring` | Create and replace drafts under `If-Match`, validate them and propose a candidate. |
+| `Release` | Approve or reject a candidate, compute its dates, check the invariants, sign and publish. |
+| `Revocation` | Revoke a version and issue a new listing. |
+| `Listing` | Issue the signed listing and store version records. |
+| `Publication` | Resolve the `/pub` routes. It is built without the upstream fetcher for the same reason as the reader. |
+| `Query` | Read events and candidates. |
 
-### Ports
+The use cases depend on these ports. The PostgreSQL and SQLite adapters each implement all the persistence ports, combined in `Store`.
 
 | Port | Purpose |
-|:---|:---|
-| `NamespaceRepo`, `StewardRepo`, `VocabRepo`, `DraftRepo`, `CandidateRepo`, `ReleaseStore`, `ListingStore`, `EventLog` | Persistence, combined in `Store`. |
-| `BlobStore` | Content-addressed bytes. |
-| `KeySigner` | Signs with the hub key. |
-| `DIDResolver` | Resolves the hub's own DID document. |
+| --- | --- |
+| `NamespaceRepo`, `StewardRepo`, `VocabRepo`, `DraftRepo`, `CandidateRepo`, `ReleaseStore`, `ListingStore`, `EventLog` | Persistence. |
+| `BlobStore` | Content-addressed file bytes. |
+| `KeySigner` | Signs with the Hub key. |
+| `DIDResolver` | Resolves the Hub's own DID document. |
 | `UpstreamFetcher` | Downloads a proxy vocabulary. |
-| `ProfileCompiler` | Validates a draft and compiles its package. |
+| `ProfileCompiler`, `BumpSuggester` | Validate and compile a draft, and suggest the next version number. |
 
----
+## The Edge Client (`internal/client`)
 
-## Client (`internal/client`)
+The client keeps a verified copy of a namespace and decides on each message locally. Its domain is a set of pure functions: rule selection, the state machine, per-gate classification, the action tables, agreement admission, retention and the `VHub-Verdict` header. `Decide` receives everything a decision depends on as arguments. The request path and the explain operation both call it, which is why an explanation matches what the request would have received.
 
-### Domain
+Two atomic cells connect the background work to the request path. Sync publishes a new snapshot of verified packages, and Rules publishes a new rule-set revision. Each message reads both cells once at the start, so it is evaluated against one consistent listing, one package set and one rule revision even if a sync finishes halfway through.
 
-Rules and rule selection, the state machine, classification, the action tables, the admission table, the snapshot of in-force versions, retention, and the `VHub-Verdict` header. All are pure functions: `Decide` receives everything a decision depends on.
-
-### Use cases (`app`)
+```mermaid
+flowchart TB
+    %% Sync and Rules write the cells; Edge and Explainer read them once per message and call the pure Decide function.
+    Sync["Sync"] -->|new snapshot| Snap[("Snapshot cell")]
+    Rules["Rules"] -->|new revision| RC[("Rule-set cell")]
+    Snap --> Edge["Edge: request path"]
+    RC --> Edge
+    Snap --> Explain["Explainer: dry run"]
+    RC --> Explain
+    Edge --> Decide["domain.Decide"]
+    Explain --> Decide
+```
 
 | Use case | Responsibility |
-|:---|:---|
-| `Sync` | The `S1`–`S13` pipeline and the atomic acceptance of a listing. |
-| `HubTrust` | The cached hub DID document and proof verification `V0`–`V4`. |
-| `Edge` | The hot path: decide, forward or reject, capture agreements, feed the audit, emit events. |
-| `Explainer` | The same decision without effects. |
-| `Rules` | Rule-set CRUD with optimistic concurrency. |
-| `Agreements` | The agreement registry and revocation notices. |
-| `Audit` | The passive audit buffer and report. |
-| `Status` | Status documents, the clock-skew estimate and state-change events. |
-| `GC` | Package collection. |
-
-### Ports
+| --- | --- |
+| `Sync` | Fetch and verify the listing and packages, persist continuity and publish the snapshot. A failure keeps the previous snapshot. |
+| `HubTrust` | Cache the Hub DID document and verify proofs. |
+| `Edge` | Decide, forward or reject, capture agreements, feed the audit buffer and emit events. |
+| `Explainer` | Run the same decision with no side effects. |
+| `Rules` | Read and change the rule set with optimistic concurrency. |
+| `Agreements` | Keep the agreement registry and apply revocations. |
+| `Audit` | Keep recent catalog responses and predict findings for a new release. |
+| `Status` | Build the status document, estimate clock skew and emit state changes. |
+| `GC` | Remove packages that no version or agreement needs. |
 
 | Port | Purpose |
-|:---|:---|
-| `HubAPI` | Listing, manifests and package files. |
-| `DIDResolver` | Hub DID document. |
-| `Evaluator` | Evaluates a message against the artefacts of one package. |
-| `ContinuityStore`, `PackageStore`, `RuleStore`, `AgreementRepo` / `AgreementReader` | Persistent state. |
+| --- | --- |
+| `HubAPI` | Download the listing, manifests and package files. |
+| `DIDResolver` | Resolve the Hub DID document. |
+| `Evaluator` | Check a message against the files of one package. |
+| `ContinuityStore`, `PackageStore`, `RuleStore`, `AgreementRepo`, `AgreementReader` | Persistent state. |
 | `EventSink`, `Metrics` | Observability. |
 | `Upstream` | The connector behind the proxy. |
 
-<Callout type="info">
-The published snapshot is immutable and swapped atomically, so a request always sees one consistent listing, one set of packages and one rule-set revision.
-</Callout>
+## The profile compiler (`internal/dsl`)
 
----
-
-## Profile Language (`internal/dsl`)
-
-The `alexandria.profiles/v1` compiler is independent of both contexts. `alexandriac` uses it directly, and the server reaches it through the `compiler_dsl` adapter when `compiler: dsl` is configured.
+The compiler is independent of both contexts. It parses `alexandria.profiles/v1` YAML, runs the validation phases and emits the vocabulary, JSON Schema, SHACL shapes and specification pages. The [compiler reference](/docs/vhub/profiles-dsl) describes its input and output, and the [adapters page](/docs/architecture/adapters) shows where the Hub plugs it in.

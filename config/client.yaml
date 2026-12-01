@@ -24,7 +24,7 @@ common_config:
 # Hub DID trust anchor and DID document cache TTL (§4.5).
 did_config:
   type: "key"
-  hub_did: "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
+  hub_did: "did:key:z6MkfibLr6CxuY5ZTmc8SqC9659giRYbEHgLf22X9E5sEueY"
   did_ttl: "PT6H"
 
 # Admin listener port, passive audit ring-buffer window, and event sink (§4.9–§4.10).
@@ -45,7 +45,7 @@ client_config:
   display: null
   trust:
     hub: "https://127.0.0.1:8443"
-    namespace: "demo"
+    namespace: "mobility"
     context: "https://127.0.0.1:8443/pub/_vhub/v1/context.jsonld"
   upstreams:
     dsp: "http://127.0.0.1:8282/dsp"

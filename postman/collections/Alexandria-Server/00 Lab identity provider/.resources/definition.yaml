@@ -1,0 +1,5 @@
+$kind: request-group
+description: The lab identity provider that signs the tokens in the environment. Not for production.
+order: 1000
+auth:
+  type: noauth
