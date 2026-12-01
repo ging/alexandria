@@ -95,7 +95,7 @@ export function SpaceProfileForm({
     const next = space.bindings.map((b, i) => {
       if (i !== idx) return b
       const merged: DslBinding = { ...b, ...patch }
-      // Internal source is restricted to the odrl slot by N2 validation.
+      // Internal source is restricted to the odrl slot by the structure phase.
       if (merged.source === 'internal' && merged.slot !== 'odrl') merged.slot = 'odrl'
       if (merged.source === 'internal') merged.via = undefined
       return merged
@@ -134,14 +134,14 @@ export function SpaceProfileForm({
         conformance: [{ role: 'json-schema', applies_to: 'dsp_message' }],
       }
     } else {
-      const gate = nextSlot === 'dcat' ? 'catalog_entry' : 'credential_presentation'
+      // DCP has no message gate in 0.4, so its binding starts optional and unchecked.
       created = {
         slot: nextSlot,
         profile: nextSlot === 'dcat' ? 'https://www.w3.org/ns/dcat' : 'https://w3id.org/dspace-dcp/v1.0',
         source: 'vendored',
         version: '=1.0.0',
         obligation: 'optional',
-        conformance: [{ role: 'json-schema', applies_to: gate }],
+        conformance: nextSlot === 'dcat' ? [{ role: 'shacl', applies_to: 'catalog_entry' }] : [],
       }
     }
     setOpenSec((prev) => ({ ...prev, bindings: true }))
@@ -156,12 +156,12 @@ export function SpaceProfileForm({
     const merged: DslLifecycle = { ...lc, ...patch }
     const cleaned: DslLifecycle = {}
     if (merged.propagation_window?.trim()) cleaned.propagation_window = merged.propagation_window.trim()
+    if (merged.min_grace_window?.trim()) cleaned.min_grace_window = merged.min_grace_window.trim()
     if (merged.grace_window?.trim()) cleaned.grace_window = merged.grace_window.trim()
     if (merged.sync_interval?.trim()) cleaned.sync_interval = merged.sync_interval.trim()
     if (merged.clock_skew?.trim()) cleaned.clock_skew = merged.clock_skew.trim()
     if (merged.lease_margin?.trim()) cleaned.lease_margin = merged.lease_margin.trim()
     if (merged.max_concurrent_versions && merged.max_concurrent_versions >= 1) cleaned.max_concurrent_versions = merged.max_concurrent_versions
-    if (merged.conformance_required) cleaned.conformance_required = merged.conformance_required
     if (merged.freshness?.ttl?.trim() || merged.freshness?.max_staleness?.trim()) {
       cleaned.freshness = {
         ...(merged.freshness?.ttl?.trim() ? { ttl: merged.freshness.ttl.trim() } : {}),

@@ -87,6 +87,14 @@ func TestUnknownFieldRejected(t *testing.T) {
 	}
 }
 
+func TestUnknownLifecycleFieldRejected(t *testing.T) {
+	p := t.TempDir() + "/server.json"
+	_ = os.WriteFile(p, []byte(`{"listen":"a:1","base":"http://h","signing":{"key":"file:k"},"auth":{"issuers":[{"iss":"i","discovery_url":"http://i"}],"audience":"a"},"storage":{"database":"file:d","blobs":"file:b"},"lifecycle":{"ttl":"PT4M"}}`), 0o600)
+	if _, err := Load(p); err == nil {
+		t.Fatal("lifecycle.ttl outside freshness accepted")
+	}
+}
+
 // TestObservabilityNodeLayoutParsed verifies observability fields in the config.yaml section layout.
 func TestObservabilityNodeLayoutParsed(t *testing.T) {
 	raw := []byte(`{

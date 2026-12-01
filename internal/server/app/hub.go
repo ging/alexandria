@@ -79,6 +79,9 @@ func New(d Deps) *Hub {
 // nsIRI returns the IRI of a namespace slug.
 func (d Deps) nsIRI(slug string) string { return d.Base + "/v1/namespaces/" + slug }
 
+// pubIRI returns the public /pub root under which the releases of a namespace slug are served.
+func (d Deps) pubIRI(slug string) string { return d.Base + "/pub/" + slug }
+
 // log returns the configured logger or a no-op fallback.
 func (d Deps) log() *slog.Logger { return logx.Default(d.Logger) }
 

@@ -27,8 +27,10 @@ func TestT_HUB_025_SlugExists(t *testing.T) {
 
 func TestT_HUB_025_SlugReserved(t *testing.T) {
 	s := newHub(t)
-	if _, err := s.Hub.Namespaces.Create(testkit.Ana, app.NamespaceInput{Slug: "_vhub"}); codeOf(err) != codes.NSExists {
-		t.Fatalf("got %v", err)
+	for _, slug := range []string{"_vhub", "packages", "blobs"} {
+		if _, err := s.Hub.Namespaces.Create(testkit.Ana, app.NamespaceInput{Slug: slug}); codeOf(err) != codes.NSSlugInvalid {
+			t.Errorf("%s: got %v", slug, err)
+		}
 	}
 }
 

@@ -1,4 +1,4 @@
-// Package dsl implements the compilation pipeline: load (N1), index and validate (N2, N3), diff against the previous release (N4), emit, check outputs (N5).
+// Package dsl implements the compilation pipeline: load (syntax), index and validate (structure, resolution), diff against the previous release (evolution), emit, check outputs (artifacts).
 // A bundle is one SpaceProfile plus the OdrlProfiles it binds; each slot's artefacts carry the gates of its binding (§5, §13).
 package dsl
 
@@ -17,13 +17,15 @@ import (
 	"github.com/ging/alexandria/internal/core/lifecycle"
 	"github.com/ging/alexandria/internal/core/schemas"
 	"github.com/ging/alexandria/internal/core/semver"
+	"github.com/ging/alexandria/internal/core/shacl"
 )
 
-// Options configure a compilation.
+// Options configure a compilation; PreviousDigests maps package paths of the previous release to their hex SHA-256.
 type Options struct {
-	Previous []Source
-	Vendor   Vendor
-	Defaults lifecycle.Params
+	Previous        []Source
+	PreviousDigests map[string]string
+	Vendor          Vendor
+	Defaults        lifecycle.Params
 }
 
 // Artifact is one generated or vendored file of the output.
@@ -56,7 +58,7 @@ type LockBinding struct {
 	Artifacts  []LockArtifact `json:"artifacts"`
 }
 
-// Lock is space-lock.json; Lifecycle and Profiles are the fields alexandria-client also reads (S7, §4.9).
+// Lock is space-lock.json, an informative output of the command-line compiler; the hub package does not carry it.
 type Lock struct {
 	Space     string              `json:"space"`
 	Version   string              `json:"version"`
@@ -91,7 +93,7 @@ func Compile(opt Options, srcs ...Source) *Result {
 		case d.Odrl != nil:
 			r.Profiles = append(r.Profiles, NewIndex(d, &r.Findings))
 		case r.Space != nil:
-			r.Findings.add(d, "N2", Error, CodeSchema, "", "a bundle has at most one SpaceProfile; %s already defines one", r.Space.Label())
+			r.Findings.add(d, PhaseStructure, Error, CodeSchema, "", "a bundle has at most one SpaceProfile; %s already defines one", r.Space.Label())
 		default:
 			r.Space = d
 		}
@@ -106,8 +108,11 @@ func Compile(opt Options, srcs ...Source) *Result {
 		r.Bindings = validateSpace(r.Space, r.Profiles, opt, &r.Findings)
 		checkUnboundProfiles(r)
 	}
-	versioning(r, prevProfiles, prevSpace, opt)
-	if !r.OK() {
+	if r.OK() {
+		versioning(r, prevProfiles, prevSpace, opt)
+		checkVendoredContent(r, opt.PreviousDigests)
+	}
+	if r.Findings = gatePhases(r.Findings); !r.OK() {
 		return r
 	}
 	r.emit(opt.Defaults)
@@ -116,6 +121,89 @@ func Compile(opt Options, srcs ...Source) *Result {
 		r.Artifacts, r.Lock = nil, nil
 	}
 	return r
+}
+
+// phaseOrder ranks the phases in pipeline order.
+var phaseOrder = map[string]int{PhaseSyntax: 0, PhaseStructure: 1, PhaseResolution: 2, PhaseEvolution: 3, PhaseArtifacts: 4}
+
+// gatePhases keeps only the findings up to the first phase with an error, since a phase runs only when the earlier ones passed.
+func gatePhases(fs Findings) Findings {
+	first := len(phaseOrder)
+	for _, f := range fs {
+		if f.Severity == Error && phaseOrder[f.Phase] < first {
+			first = phaseOrder[f.Phase]
+		}
+	}
+	out := Findings{}
+	for _, f := range fs {
+		if phaseOrder[f.Phase] <= first {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// VendoredPath is the package path of a vendored file.
+func VendoredPath(slot, version, file string) string {
+	return path.Join("profiles", slot, "vendored", version, file)
+}
+
+// checkVendoredContent rejects a vendored binding whose version is already released with other bytes.
+func checkVendoredContent(r *Result, prev map[string]string) {
+	if len(prev) == 0 || r.Space == nil {
+		return
+	}
+	for _, b := range r.Bindings {
+		if b.Vendored == nil {
+			continue
+		}
+		dir := VendoredPath(b.Binding.Slot, b.Version, "") + "/"
+		now := map[string]string{}
+		for _, va := range b.Vendored.Artifacts {
+			sum := sha256.Sum256(va.Bytes)
+			now[VendoredPath(b.Binding.Slot, b.Version, va.Path)] = hex.EncodeToString(sum[:])
+		}
+		var changed []string
+		for p, d := range prev {
+			if strings.HasPrefix(p, dir) && now[p] != d {
+				changed = append(changed, p)
+			}
+		}
+		for p := range now {
+			if _, ok := prev[p]; !ok && hasPrefixIn(prev, dir) {
+				changed = append(changed, p)
+			}
+		}
+		if len(changed) > 0 {
+			sort.Strings(changed)
+			r.Findings.add(r.Space, PhaseEvolution, Error, CodeVendoredChanged, b.Ptr+"/version", "vendored %s %s differs from the copy in the previous release (%s); a different content needs a different version", b.Binding.Profile, b.Version, strings.Join(changed, ", "))
+		}
+	}
+}
+
+// hasPrefixIn reports whether some key of m starts with prefix.
+func hasPrefixIn(m map[string]string, prefix string) bool {
+	for k := range m {
+		if strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// LockDigests reads the artefact digests of a space-lock.json, keyed by package path.
+func LockDigests(raw []byte) (map[string]string, error) {
+	var l Lock
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, b := range l.Bindings {
+		for _, a := range b.Artifacts {
+			out[a.Path] = a.SHA256
+		}
+	}
+	return out, nil
 }
 
 // normalizeBundleVersions inherits space.version for OdrlProfiles that omit profile.version.
@@ -133,7 +221,7 @@ func normalizeBundleVersions(docs []*Document, fs *Findings) {
 		}
 		if spaceVer == "" {
 			if fs != nil {
-				fs.add(d, "N2", Error, CodeSchema, "/profile/version", "profile.version is required when compiling an OdrlProfile without a SpaceProfile")
+				fs.add(d, PhaseStructure, Error, CodeSchema, "/profile/version", "profile.version is required when compiling an OdrlProfile without a SpaceProfile")
 			}
 			continue
 		}
@@ -142,7 +230,7 @@ func normalizeBundleVersions(docs []*Document, fs *Findings) {
 	}
 }
 
-// withProfileVersionJSON injects profile.version into a document's JSON representation for N4 equality checks.
+// withProfileVersionJSON injects profile.version into a document's JSON representation for evolution equality checks.
 func withProfileVersionJSON(raw []byte, version string) []byte {
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -157,14 +245,19 @@ func withProfileVersionJSON(raw []byte, version string) []byte {
 	return raw
 }
 
-// checkUnboundProfiles flags OdrlProfiles whose ID is neither bound nor already failing binding resolution.
+// checkUnboundProfiles flags every OdrlProfile release of the bundle that is neither bound nor adopted from by a bound profile, unless its binding failed.
 func checkUnboundProfiles(r *Result) {
-	boundIDs := map[string]bool{}
+	bound := map[*Index]bool{}
 	resolvedSlots := map[string]bool{}
 	for _, b := range r.Bindings {
 		resolvedSlots[b.Binding.Slot] = true
 		if b.Profile != nil {
-			boundIDs[b.Profile.P.Profile.ID] = true
+			bound[b.Profile] = true
+		}
+	}
+	for ix := range bound {
+		for _, src := range adoptedSources(ix, r.Profiles) {
+			bound[src] = true
 		}
 	}
 	unresolvedIDs := map[string]bool{}
@@ -175,10 +268,27 @@ func checkUnboundProfiles(r *Result) {
 	}
 	for _, ix := range r.Profiles {
 		id := ix.P.Profile.ID
-		if !boundIDs[id] && !unresolvedIDs[id] {
-			r.Findings.add(ix.Doc, "N3", Error, CodeProfileUnbound, "/profile/id", "profile %s %s is not bound by SpaceProfile", id, ix.P.Profile.Version)
+		if !bound[ix] && !unresolvedIDs[id] {
+			r.Findings.add(ix.Doc, PhaseResolution, Error, CodeProfileUnbound, "/profile/id", "profile %s %s is not bound by SpaceProfile; a deprecation travels in an earlier release of the space, not as an extra document", id, ix.P.Profile.Version)
 		}
 	}
+}
+
+// adoptedSources returns the bundle profiles that create a term ix adopts.
+func adoptedSources(ix *Index, profiles []*Index) []*Index {
+	var out []*Index
+	for _, o := range profiles {
+		if o == ix {
+			continue
+		}
+		for _, e := range ix.Entries {
+			if src, ok := o.byIRI[e.IRI]; e.Created == nil && ok && src.Created != nil {
+				out = append(out, o)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // loadPrevious loads the previous release's sources, ignoring their findings.
@@ -201,14 +311,14 @@ func loadPrevious(opt Options) ([]*Index, *Document) {
 	return ixs, space
 }
 
-// versioning is N4 for every profile of the bundle and for the space.
+// versioning is evolution for every profile of the bundle and for the space.
 func versioning(r *Result, prevProfiles []*Index, prevSpace *Document, opt Options) {
 	r.Bump = computeBump(r, prevProfiles, prevSpace, opt)
 	known := append(append([]*Index{}, prevProfiles...), r.Profiles...)
 	for _, ix := range r.Profiles {
 		if same := sameRelease(ix, prevProfiles); same != nil {
 			if !jsonEqual(same.Doc.JSON, ix.Doc.JSON) {
-				r.Findings.add(ix.Doc, "N4", Error, CodeProfileVersionChanged, "/profile/version", "%s %s is already released with other content", ix.P.Profile.ID, ix.P.Profile.Version)
+				r.Findings.add(ix.Doc, PhaseEvolution, Error, CodeProfileVersionChanged, "/profile/version", "%s %s is already released with other content", ix.P.Profile.ID, ix.P.Profile.Version)
 			}
 			continue
 		}
@@ -221,7 +331,7 @@ func versioning(r *Result, prevProfiles []*Index, prevSpace *Document, opt Optio
 	}
 	if prevSpace.Space.Space.Version == r.Space.Space.Space.Version {
 		if !jsonEqual(prevSpace.JSON, r.Space.JSON) {
-			r.Findings.add(r.Space, "N4", Error, CodeProfileVersionChanged, "/space/version", "space %s is already released with other content", r.Space.Space.Space.Version)
+			r.Findings.add(r.Space, PhaseEvolution, Error, CodeProfileVersionChanged, "/space/version", "space %s is already released with other content", r.Space.Space.Space.Version)
 		}
 		return
 	}
@@ -271,18 +381,14 @@ func profileFiles(ix *Index) map[string][]byte {
 		"vocab.ttl": emitVocab(ix), "context.jsonld": emitContext(ix), "shapes.ttl": emitShapes(ix),
 		"schema.json": emitSchema(ix), "prof.ttl": emitProf(ix), "spec.html": emitSpec(ix),
 	}
-	if emitsCedar(ix) {
-		out["cedar-mapping.json"], out["cedar.schema"] = emitCedarMapping(ix), emitCedarSchema(ix)
-	}
 	return out
 }
 
-// fileRoles maps a generated file to its role and media type.
+// fileRoles maps a generated file to its package role and media type.
 var fileRoles = map[string][2]string{
-	"vocab.ttl": {"vocabulary", "text/turtle"}, "context.jsonld": {"mapping", "application/ld+json"},
+	"vocab.ttl": {"vocabulary", "text/turtle"}, "context.jsonld": {"context", "application/ld+json"},
 	"shapes.ttl": {"shacl", "text/turtle"}, "schema.json": {"json-schema", "application/schema+json"},
 	"prof.ttl": {"prof", "text/turtle"}, "spec.html": {"specification", "text/html"},
-	"cedar-mapping.json": {"cedar-mapping", "application/json"}, "cedar.schema": {"cedar-schema", "text/plain"},
 }
 
 // gatesFor returns the gates of a binding that use a role.
@@ -332,7 +438,7 @@ func (r *Result) emit(defaults lifecycle.Params) {
 		if v := b.Vendored; v != nil {
 			for _, va := range v.Artifacts {
 				r.Artifacts = append(r.Artifacts, Artifact{
-					Path: path.Join("profiles", b.Binding.Slot, "vendored", b.Version, va.Path), MediaType: va.MediaType,
+					Path: VendoredPath(b.Binding.Slot, b.Version, va.Path), MediaType: va.MediaType,
 					Role: va.Role, Slot: b.Binding.Slot, AppliesTo: gatesFor(b, va.Role), URL: va.URL, Bytes: va.Bytes,
 				})
 			}
@@ -404,11 +510,10 @@ func litsOf(xs []string) []string {
 	return out
 }
 
-// shaclUnion concatenates the SHACL artefacts of mandatory bindings, indexed by gate, and flags shape namespace clashes.
+// shaclUnion concatenates the SHACL artefacts of mandatory bindings, indexed by gate.
 func (r *Result) shaclUnion() []byte {
 	var b bytes.Buffer
 	b.WriteString("# SHACL union of the mandatory bindings, indexed by gate. Each section is a complete Turtle document.\n\n")
-	seen := map[string]string{}
 	byGate := map[string][]Artifact{}
 	for _, a := range r.Artifacts {
 		if a.Role != "shacl" {
@@ -421,13 +526,6 @@ func (r *Result) shaclUnion() []byte {
 				}
 			}
 		}
-		if a.Slot == "odrl" {
-			ns := shapesNSOf(r, a)
-			if prev, dup := seen[ns]; dup && prev != a.Path {
-				r.Findings.add(r.Space, "N5", Error, CodeShaclUnionConflict, "/bindings", "%s and %s define shapes in the same namespace %s", prev, a.Path, ns)
-			}
-			seen[ns] = a.Path
-		}
 	}
 	for _, g := range sortedKeysOfArtifacts(byGate) {
 		for _, a := range byGate[g] {
@@ -437,16 +535,6 @@ func (r *Result) shaclUnion() []byte {
 		}
 	}
 	return b.Bytes()
-}
-
-// shapesNSOf returns the shapes namespace of a generated SHACL artefact.
-func shapesNSOf(r *Result, a Artifact) string {
-	for _, ix := range r.Profiles {
-		if strings.HasPrefix(a.Path, ProfileDir(ix)+"/") {
-			return shapesNS(ix)
-		}
-	}
-	return a.Path
 }
 
 // spaceSpec renders the table of bindings.
@@ -469,7 +557,7 @@ func (r *Result) spaceSpec() []byte {
 	return []byte(b.String())
 }
 
-// checkOutputs is N5: JSON parses, schemas compile, contexts expand offline, Turtle is well balanced and all expected artefacts exist.
+// checkOutputs is the artifacts phase: JSON parses, schemas compile, contexts expand offline, Turtle parses, shapes are SHACL Core, parity holds and all expected artefacts exist.
 func (r *Result) checkOutputs() {
 	for _, a := range r.Artifacts {
 		var err error
@@ -481,25 +569,56 @@ func (r *Result) checkOutputs() {
 				err = fmt.Errorf("not valid JSON")
 			}
 		case a.MediaType == "text/turtle":
-			err = checkTurtle(a.Bytes)
+			err = shacl.ParseTurtle(a.Bytes)
 		}
-		if err == nil && a.Role == "mapping" {
+		if err == nil && a.Role == "context" && a.Slot == "odrl" {
 			err = r.checkMapping(a)
 		}
+		if err == nil && a.Role == "shacl" {
+			err = r.checkShapes(a)
+		}
 		if err != nil {
-			r.Findings.add(r.Space, "N5", Error, CodeOutputInvalid, "", "%s: %v", a.Path, err)
+			r.Findings.add(r.Space, PhaseArtifacts, Error, CodeOutputInvalid, "", "%s: %v", a.Path, err)
 		}
 	}
+	r.checkParity()
 	r.checkCompleteness()
 }
 
-// expectedProfileFileNames lists every artefact filename an OdrlProfile must produce.
-func expectedProfileFileNames(ix *Index) []string {
-	out := []string{"context.jsonld", "prof.ttl", "schema.json", "shapes.ttl", "spec.html", "vocab.ttl"}
-	if emitsCedar(ix) {
-		out = append(out, "cedar-mapping.json", "cedar.schema")
+// checkShapes rejects shapes outside SHACL Core and shapes the engine cannot compile.
+func (r *Result) checkShapes(a Artifact) error {
+	used, err := shacl.UnsupportedFeatures(a.Bytes)
+	if err != nil {
+		return err
 	}
-	return out
+	if len(used) > 0 {
+		r.Findings.add(r.Space, PhaseArtifacts, Error, CodeShaclUnsupported, "", "%s uses %s; shapes must be SHACL Core", a.Path, strings.Join(used, ", "))
+		return nil
+	}
+	_, err = shacl.Compile(a.Bytes)
+	return err
+}
+
+// checkParity runs the parity corpus of every emitted profile through its schema.json and shapes.ttl.
+func (r *Result) checkParity() {
+	byPath := map[string][]byte{}
+	for _, a := range r.Artifacts {
+		byPath[a.Path] = a.Bytes
+	}
+	for _, ix := range r.Profiles {
+		schema, shapes := byPath[path.Join(ProfileDir(ix), "schema.json")], byPath[path.Join(ProfileDir(ix), "shapes.ttl")]
+		if schema == nil || shapes == nil {
+			continue
+		}
+		if err := checkParity(ix, schema, shapes); err != nil {
+			r.Findings.add(ix.Doc, PhaseArtifacts, Error, CodeParityMismatch, "", "%s: %v", ix.P.Profile.ID, err)
+		}
+	}
+}
+
+// expectedProfileFileNames lists every artefact filename an OdrlProfile must produce.
+func expectedProfileFileNames() []string {
+	return []string{"context.jsonld", "prof.ttl", "schema.json", "shapes.ttl", "spec.html", "vocab.ttl"}
 }
 
 // checkCompleteness verifies that every bound profile, conformance gate and space file was emitted.
@@ -510,10 +629,10 @@ func (r *Result) checkCompleteness() {
 	}
 	if r.Space == nil {
 		for _, ix := range r.Profiles {
-			for _, name := range expectedProfileFileNames(ix) {
+			for _, name := range expectedProfileFileNames() {
 				p := path.Join(ProfileDir(ix), name)
 				if !byPath[p] {
-					r.Findings.add(ix.Doc, "N5", Error, CodeArtifactMissing, "", "expected artefact %s was not emitted", p)
+					r.Findings.add(ix.Doc, PhaseArtifacts, Error, CodeArtifactMissing, "", "expected artefact %s was not emitted", p)
 				}
 			}
 		}
@@ -521,21 +640,21 @@ func (r *Result) checkCompleteness() {
 	}
 	for _, p := range []string{"space/prof.ttl", "space/shacl-union.ttl", "space/spec.html"} {
 		if !byPath[p] {
-			r.Findings.add(r.Space, "N5", Error, CodeArtifactMissing, "", "expected space artefact %s was not emitted", p)
+			r.Findings.add(r.Space, PhaseArtifacts, Error, CodeArtifactMissing, "", "expected space artefact %s was not emitted", p)
 		}
 	}
 	for _, b := range r.Bindings {
 		if b.Profile != nil {
-			for _, name := range expectedProfileFileNames(b.Profile) {
+			for _, name := range expectedProfileFileNames() {
 				p := path.Join(ProfileDir(b.Profile), name)
 				if !byPath[p] {
-					r.Findings.add(r.Space, "N5", Error, CodeArtifactMissing, b.Ptr, "expected profile artefact %s was not emitted", p)
+					r.Findings.add(r.Space, PhaseArtifacts, Error, CodeArtifactMissing, b.Ptr, "expected profile artefact %s was not emitted", p)
 				}
 			}
 		}
 		for _, cf := range b.Binding.Conformance {
 			if !r.hasGateArtifact(b.Binding.Slot, cf.Role, cf.AppliesTo) {
-				r.Findings.add(r.Space, "N5", Error, CodeArtifactMissing, b.Ptr+"/conformance", "slot %s emitted no %s artefact for gate %s", b.Binding.Slot, cf.Role, cf.AppliesTo)
+				r.Findings.add(r.Space, PhaseArtifacts, Error, CodeArtifactMissing, b.Ptr+"/conformance", "slot %s emitted no %s artefact for gate %s", b.Binding.Slot, cf.Role, cf.AppliesTo)
 			}
 		}
 	}

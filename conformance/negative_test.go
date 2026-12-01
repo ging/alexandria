@@ -16,12 +16,13 @@ import (
 	"github.com/ging/alexandria/internal/core/codes"
 	"github.com/ging/alexandria/internal/core/ni"
 	"github.com/ging/alexandria/internal/core/timex"
+	"github.com/ging/alexandria/internal/server/adapters/compiler_dsl"
 	"github.com/ging/alexandria/internal/server/app"
 	"github.com/ging/alexandria/internal/testkit"
 )
 
-// unreachable lists the codes the PoC cannot trigger, each explained in OPEN_QUESTIONS.md.
-var unreachable = map[codes.Code]string{codes.VerdictShaclWarning: "DP-7: SHACL shapes are not evaluated"}
+// unreachable lists the codes no negative case can trigger; since SHACL runs at the edge it is empty.
+var unreachable = map[codes.Code]string{}
 
 // codeOf returns the code of an error, or of the first finding.
 func codeOf(err error) string {
@@ -75,6 +76,25 @@ func grace(d timex.Duration) *timex.Duration { return &d }
 // msgBody posts an F6 contract request and returns the reject code of the body.
 func msgBody(c *testkit.Client, action string) string {
 	return testkit.BodyCode(c.Send(cdomain.DSPIngress, "POST", testkit.ContractRequestPath, testkit.ContractRequest(action)).Body)
+}
+
+// dslDraft returns F6 YAML release 1.0.0 with replacements applied in order (old, new, ...).
+func dslDraft(t *testing.T, repl ...string) []byte {
+	b, err := os.ReadFile("f6/drafts/v1.0.0.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i+1 < len(repl); i += 2 {
+		b = bytes.Replace(b, []byte(repl[i]), []byte(repl[i+1]), 1)
+	}
+	return b
+}
+
+// dslDraftCode creates a draft on a hub running the language compiler and returns its first code.
+func dslDraftCode(t *testing.T, doc []byte) []string {
+	s := testkit.NewServerWith(t, "2026-08-01T00:00:00Z", compiler_dsl.Compiler{})
+	_, err := s.Hub.Authoring.CreateDraft(testkit.Sergio, testkit.NS, doc)
+	return []string{codeOf(err)}
 }
 
 // startClient runs the client binary with a configuration and returns its stderr.
@@ -134,6 +154,16 @@ var cases = map[codes.Code]func(t *testing.T) []string{
 	codes.NSSlugInvalid: func(t *testing.T) []string {
 		_, err := hub(t).Hub.Namespaces.Create(testkit.Ana, app.NamespaceInput{Slug: "Demo_1"})
 		return []string{codeOf(err)}
+	},
+	codes.BundleWithoutSpace: func(t *testing.T) []string {
+		doc := dslDraft(t)
+		return dslDraftCode(t, doc[:bytes.Index(doc, []byte("\n---\n"))+1])
+	},
+	codes.SpaceBaseURLMismatch: func(t *testing.T) []string {
+		return dslDraftCode(t, dslDraft(t, "base_url: https://example.com/spaces/demo", "base_url: "+testkit.Base+"/pub/other"))
+	},
+	codes.ProfileBaseURLMismatch: func(t *testing.T) []string {
+		return dslDraftCode(t, dslDraft(t, "base_url: https://example.com/odrl/profile/f6", "base_url: "+testkit.Base+"/odrl/profile/f6"))
 	},
 	codes.NSExists: func(t *testing.T) []string {
 		_, err := hub(t).Hub.Namespaces.Create(testkit.Ana, app.NamespaceInput{Slug: "demo"})
@@ -419,6 +449,7 @@ var cases = map[codes.Code]func(t *testing.T) []string{
 		return []string{testkit.BodyCode(c.Send(cdomain.DSPIngress, "POST", testkit.ContractRequestPath, []byte("{")).Body)}
 	},
 	codes.ContextNotInPackage: contextNotInPackage,
+	codes.VerdictShaclWarning: shaclWarning,
 	codes.VerdictViolation: func(t *testing.T) []string {
 		_, c := synced(t, "2026-10-10T12:00:00Z")
 		return []string{msgBody(c, "ex:delete")}
@@ -484,21 +515,18 @@ func TestN_EveryReachableCode(t *testing.T) {
 
 // TestN_CatalogIsCovered verifies that every catalog code has a negative test or documented rationale.
 func TestN_CatalogIsCovered(t *testing.T) {
-	oq, err := os.ReadFile("../OPEN_QUESTIONS.md")
+	oq, err := os.ReadFile("../docs/internal/spec/vocabulary-hub-0.4.md")
 	if err != nil {
-		oq, err = os.ReadFile("../docs/content/docs/adr/0010-vhub-v030-decisions-and-open-questions.mdx")
-		if err != nil {
-			t.Fatal(err)
-		}
+		t.Fatal(err)
 	}
-	for c := range codes.All() {
+	for c := range codes.Of(codes.CatalogHub) {
 		_, has := cases[c]
 		reason, skip := unreachable[c]
 		switch {
 		case has == skip:
 			t.Errorf("%s must be either reachable or listed as unreachable", c)
 		case skip && !bytes.Contains(oq, []byte(string(c))):
-			t.Errorf("%s is unreachable (%s) but not explained in OPEN_QUESTIONS.md", c, reason)
+			t.Errorf("%s is unreachable (%s) but not explained in the Vocabulary Hub specification", c, reason)
 		}
 	}
 }

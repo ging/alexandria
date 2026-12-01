@@ -1,4 +1,4 @@
-// Package lifecycle defines the listing and version-record documents, the §3.8 membership rule and the S4–S6 continuity checks.
+// Package lifecycle defines the listing and version-record documents, the membership rule and the sync.sequence and dates continuity checks.
 // The hub builds listings with Build and the client checks them with CheckContinuity (REQ-HUB-008, REQ-HUB-009, REQ-CLI-004).
 package lifecycle
 
@@ -19,15 +19,16 @@ type ListingSubject struct {
 	Versions  []Record `json:"versions"`
 }
 
-// Members applies the membership rule: Scheduled, Published or Deprecated at t, or revoked.
-func Members(rs []Record, t timex.Instant) []Record {
+// Members applies the membership rule: Scheduled, Published or Deprecated at t, still in force at t − extend, or revoked.
+func Members(rs []Record, t timex.Instant, extend timex.Duration) []Record {
 	var out []Record
 	for _, r := range SortAsc(rs) {
 		switch StateAt(rs, r, t) {
 		case Scheduled, Published, Deprecated:
 			out = append(out, r)
 		default:
-			if r.Revoked() {
+			// An outgoing version stays listed for lease_margin + clock_skew so clients syncing inside the lease keep it.
+			if r.Revoked() || InForce(rs, r, t, extend) {
 				out = append(out, r)
 			}
 		}
@@ -35,9 +36,9 @@ func Members(rs []Record, t timex.Instant) []Record {
 	return out
 }
 
-// Build assembles the listing subject of namespace ns at t with sequence seq; validity comes from the credential.
-func Build(ns string, rs []Record, t timex.Instant, seq uint64) ListingSubject {
-	return ListingSubject{ID: ns + "/versions", Namespace: ns, Sequence: seq, Versions: Members(rs, t)}
+// Build assembles the listing subject of namespace ns at t with sequence seq; extend is lease_margin + clock_skew.
+func Build(ns string, rs []Record, t timex.Instant, seq uint64, extend timex.Duration) ListingSubject {
+	return ListingSubject{ID: ns + "/versions", Namespace: ns, Sequence: seq, Versions: Members(rs, t, extend)}
 }
 
 // Accepted is the continuity state kept by the client: last sequence, its bytes digest and known records.

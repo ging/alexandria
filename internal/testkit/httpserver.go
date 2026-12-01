@@ -39,11 +39,17 @@ func NewHTTPServer(t *testing.T, t0 string) *HTTPServer {
 // NewHTTPServerWith starts an HTTP hub at t0 with the given profile compiler.
 func NewHTTPServerWith(t *testing.T, t0 string, c app.ProfileCompiler) *HTTPServer {
 	t.Helper()
+	return NewHTTPServerOn(t, t0, c, nil)
+}
+
+// NewHTTPServerOn starts an HTTP hub at t0 with the given profile compiler on store, or on the memory store when nil.
+func NewHTTPServerOn(t *testing.T, t0 string, c app.ProfileCompiler, store app.Store) *HTTPServer {
+	t.Helper()
 	var idp *IDP
 	idpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { idp.Handler().ServeHTTP(w, r) }))
 	t.Cleanup(idpSrv.Close)
 	idp = NewIDP(idpSrv.URL)
-	s := NewBareServerWith(t0, c)
+	s := newServer(t0, c, store)
 	h := &HTTPServer{Server: s, IDP: idp}
 	verifier := &jwt_jwks.Verifier{
 		Issuers: []jwt_jwks.Issuer{{Iss: idp.Issuer, DiscoveryURL: idp.Issuer + "/.well-known/openid-configuration"}}, Audience: "alexandria-vhub",

@@ -1,5 +1,5 @@
-// Package dsl holds a local copy of the ODRL 2.2 Core and Common Vocabulary terms by category, used by N3 to check adopted terms.
-// Adopted terms are checked against this copy and never against the network (§8.4, §12 N3).
+// Package dsl holds a local copy of the ODRL 2.2 Core and Common Vocabulary terms by category, used by resolution to check adopted terms.
+// Adopted terms are checked against this copy and never against the network (§8.4, resolution phase).
 package dsl
 
 // odrlVocab maps an ODRL local name to its category in the Vocabulary & Expression 2.2.

@@ -21,9 +21,6 @@ const (
 	RoleOther      = "other"
 )
 
-// SlotsPath is the package file that carries the slot obligations of the SpaceProfile (agent decision, see DECISIONS.md).
-const SlotsPath = "profile/slots.json"
-
 // File is one entry of files[]; URL is mandatory for application/ld+json (D-PVP-1), Source cites a vocabulary revision (D-VOC-1).
 type File struct {
 	Path      string    `json:"path"`
@@ -36,13 +33,14 @@ type File struct {
 	Source    string    `json:"source,omitempty"`
 }
 
-// Manifest is the credentialSubject of a PackageManifest (§3.7).
+// Manifest is the credentialSubject of a PackageManifest; Slots carries the obligation and gates of every binding.
 type Manifest struct {
 	ID        string           `json:"id"`
 	Namespace string           `json:"namespace"`
 	Version   string           `json:"version"`
 	Lifecycle lifecycle.Params `json:"lifecycle"`
 	Profiles  []string         `json:"profiles,omitempty"`
+	Slots     []Slot           `json:"slots"`
 	Files     []File           `json:"files"`
 }
 
@@ -93,11 +91,7 @@ func Verify(f Files, expected ni.Digest, namespace, version string) (*Package, *
 	if m.Version != version || m.Namespace != namespace {
 		return nil, codes.New(codes.SyncIncoherent, "manifest %s of %s does not match listing entry %s of %s", m.Version, m.Namespace, version, namespace)
 	}
-	var slots []Slot
-	if b, ok := f.Content[SlotsPath]; ok {
-		_ = json.Unmarshal(b, &slots)
-	}
-	return &Package{Digest: expected, Credential: c, Manifest: m, Slots: slots, Raw: f}, nil
+	return &Package{Digest: expected, Credential: c, Manifest: m, Slots: m.Slots, Raw: f}, nil
 }
 
 // VerifyFiles applies S11 and S12 to an already parsed manifest.

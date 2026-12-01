@@ -1,0 +1,2 @@
+dsl: &x alexandria.profiles/v1
+kind: OdrlProfile

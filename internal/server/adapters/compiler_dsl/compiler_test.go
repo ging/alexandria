@@ -1,5 +1,5 @@
-// Tests the language compiler adapter on the F6 YAML drafts: both releases publish, manifests validate and N4 is enforced.
-// Fixtures: conformance/f6/drafts and a testkit hub using compiler_dsl (REQ-HUB-001, DP-6).
+// Tests the language compiler adapter on the F6 YAML drafts: both releases publish, manifests validate and evolution is enforced.
+// Fixtures: conformance/f6/drafts and a testkit hub using compiler_dsl (REQ-HUB-001, REQ-HUB-034, REQ-HUB-036).
 package compiler_dsl_test
 
 import (
@@ -9,6 +9,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/ging/alexandria/internal/core/codes"
 	"github.com/ging/alexandria/internal/core/lifecycle"
 	"github.com/ging/alexandria/internal/core/pkgv"
 	"github.com/ging/alexandria/internal/core/schemas"
@@ -63,18 +64,14 @@ func TestYAMLReleasesHaveBreakingClass(t *testing.T) {
 	}
 }
 
-func TestManifestValidatesAndCarriesSlots(t *testing.T) {
+func TestT_HUB_036_ManifestValidatesAndCarriesSlots(t *testing.T) {
 	m := manifest(t, hub(t), "1.0.0")
 	if err := schemas.Validate(schemas.Manifest, m); err != nil {
 		t.Fatal(err)
 	}
 	c, _ := pkgv.Parse(m)
-	found := false
-	for _, f := range c.Subject.Files {
-		found = found || f.Path == pkgv.SlotsPath
-	}
-	if !found {
-		t.Fatal("profile/slots.json missing")
+	if len(c.Subject.Slots) != 1 || c.Subject.Slots[0].Slot != "odrl" || len(c.Subject.Profiles) == 0 {
+		t.Fatalf("slots %+v profiles %v", c.Subject.Slots, c.Subject.Profiles)
 	}
 }
 
@@ -94,9 +91,9 @@ func TestSlotsListEachGateOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var slots []pkgv.Slot
-	if err := json.Unmarshal(c.Files[pkgv.SlotsPath], &slots); err != nil || len(slots) != 1 {
-		t.Fatalf("slots %s: %v", c.Files[pkgv.SlotsPath], err)
+	slots := c.Slots
+	if len(slots) != 1 {
+		t.Fatalf("slots %+v", slots)
 	}
 	if got := slots[0].AppliesTo; len(got) != 1 || got[0] != "policy_intake" {
 		t.Fatalf("applies_to %v", got)
@@ -117,7 +114,7 @@ func TestCompilerAppliesServerLifecycleDefaults(t *testing.T) {
 }
 
 // TestValidateReportsSuggestedBumpOnStaleDraft verifies Authoring.Validate exposes suggested_version and required_bump.
-func TestValidateReportsSuggestedBumpOnStaleDraft(t *testing.T) {
+func TestT_HUB_035_ValidateReportsSuggestedBumpOnStaleDraft(t *testing.T) {
 	s := testkit.NewServerWith(t, "2026-09-01T10:00:00Z", compiler_dsl.Compiler{})
 	v1 := draft(t, "v1.0.0.yaml")
 	s.Publish(t, "2026-09-01T10:00:00Z", v1, app.ApproveOptions{})
@@ -132,5 +129,43 @@ func TestValidateReportsSuggestedBumpOnStaleDraft(t *testing.T) {
 	}
 	if rep.Valid || rep.SuggestedVersion != "1.1.0" || rep.RequiredBump != "MINOR" {
 		t.Fatalf("unexpected report: %+v", rep)
+	}
+}
+
+// TestSpaceBaseURLOffHubIsAccepted verifies that a space published under another origin keeps its own base_url.
+func TestSpaceBaseURLOffHubIsAccepted(t *testing.T) {
+	ctx := app.CompileContext{Pub: testkit.Base + "/pub/demo"}
+	if f := (compiler_dsl.Compiler{}).Validate(draft(t, "v1.0.0.yaml"), 3, ctx); len(f) > 0 {
+		t.Fatalf("unexpected findings: %v", f)
+	}
+}
+
+// TestSpaceBaseURLWithTrailingSlashIsAccepted verifies that the /pub root matches with or without a trailing slash.
+func TestSpaceBaseURLWithTrailingSlashIsAccepted(t *testing.T) {
+	doc := bytes.Replace(draft(t, "v1.0.0.yaml"), []byte("base_url: https://example.com/spaces/demo"), []byte("base_url: "+testkit.Base+"/pub/demo/"), 1)
+	if f := (compiler_dsl.Compiler{}).Validate(doc, 3, app.CompileContext{Pub: testkit.Base + "/pub/demo"}); len(f) > 0 {
+		t.Fatalf("unexpected findings: %v", f)
+	}
+}
+
+// TestSpaceBaseURLOfOtherNamespaceReportsLine verifies the mismatch finding points at /space/base_url.
+func TestT_HUB_034_SpaceBaseURLOfOtherNamespaceReportsLine(t *testing.T) {
+	doc := bytes.Replace(draft(t, "v1.0.0.yaml"), []byte("base_url: https://example.com/spaces/demo"), []byte("base_url: "+testkit.Base+"/pub/other"), 1)
+	f := (compiler_dsl.Compiler{}).Validate(doc, 3, app.CompileContext{Pub: testkit.Base + "/pub/demo"})
+	if len(f) != 1 || f[0].Code != codes.SpaceBaseURLMismatch || f[0].Path != "/space/base_url" || f[0].Line == 0 {
+		t.Fatalf("got %+v", f)
+	}
+}
+
+// TestProfileBaseURLOnHubMustBeTheProfileRoute verifies hub.profile-base-url on the hub origin.
+func TestT_HUB_034_ProfileBaseURLOnHubMustBeTheProfileRoute(t *testing.T) {
+	ctx := app.CompileContext{Pub: testkit.Base + "/pub/demo"}
+	bad := bytes.Replace(draft(t, "v1.0.0.yaml"), []byte("base_url: https://example.com/odrl/profile/f6"), []byte("base_url: "+testkit.Base+"/odrl/profile/f6"), 1)
+	if f := (compiler_dsl.Compiler{}).Validate(bad, 3, ctx); len(f) != 1 || f[0].Code != codes.ProfileBaseURLMismatch || f[0].Line == 0 {
+		t.Fatalf("got %+v", f)
+	}
+	good := bytes.Replace(draft(t, "v1.0.0.yaml"), []byte("base_url: https://example.com/odrl/profile/f6"), []byte("base_url: "+testkit.Base+"/pub/demo/profiles/odrl/f6"), 1)
+	if f := (compiler_dsl.Compiler{}).Validate(good, 3, ctx); len(f) > 0 {
+		t.Fatalf("unexpected findings: %v", f)
 	}
 }

@@ -49,11 +49,11 @@
       },
       "message": "ContractRequestMessage",
       "verify": {
-        "select": "/offer",
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/offer"
       },
       "mode": "observe"
     },
@@ -142,11 +142,11 @@
       },
       "message": "ContractOfferMessage",
       "verify": {
-        "select": "/offer",
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/offer"
       },
       "mode": "observe"
     },
@@ -160,11 +160,11 @@
       },
       "message": "ContractOfferMessage",
       "verify": {
-        "select": "/offer",
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/offer"
       },
       "mode": "observe"
     },
@@ -178,11 +178,11 @@
       },
       "message": "ContractAgreementMessage",
       "verify": {
-        "select": "/agreement",
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/agreement"
       },
       "mode": "observe"
     },
@@ -196,11 +196,11 @@
       },
       "message": "ContractAgreementMessage",
       "verify": {
-        "select": "/agreement",
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/agreement"
       },
       "mode": "observe"
     },

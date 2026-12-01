@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 //go:embed *.schema.json context.jsonld
@@ -147,7 +148,7 @@ type Leaf struct {
 	Message string
 }
 
-// Errors validates doc and returns one leaf per basic-output error, or nil when valid.
+// Errors validates doc and returns one entry per leaf of the error tree, following only the closest branch of a failed anyOf or oneOf.
 func (s *Schema) Errors(doc []byte) []Leaf {
 	err := s.Validate(doc)
 	if err == nil {
@@ -158,13 +159,79 @@ func (s *Schema) Errors(doc []byte) []Leaf {
 		return []Leaf{{Message: err.Error()}}
 	}
 	var out []Leaf
-	for _, u := range ve.BasicOutput().Errors {
-		if u.Error != nil {
-			out = append(out, Leaf{Path: u.InstanceLocation, Message: u.Error.String()})
+	var walk func(*jsonschema.ValidationError)
+	walk = func(v *jsonschema.ValidationError) {
+		if len(v.Causes) == 0 {
+			path := jsonPointer(v.InstanceLocation)
+			out = append(out, Leaf{Path: path, Message: leafMessage(v, path)})
+			return
+		}
+		if alternative(v) {
+			walk(closest(v.Causes))
+			return
+		}
+		for _, c := range v.Causes {
+			walk(c)
 		}
 	}
+	walk(ve)
 	if len(out) == 0 {
 		out = append(out, Leaf{Message: err.Error()})
 	}
 	return out
+}
+
+// alternative reports whether v failed because no branch of an anyOf or oneOf matched.
+func alternative(v *jsonschema.ValidationError) bool {
+	switch k := v.ErrorKind.(type) {
+	case *kind.AnyOf:
+		return true
+	case *kind.OneOf:
+		return k.Subschemas == nil
+	}
+	return false
+}
+
+// closest picks the branch whose failure reaches deepest into the instance, the one the author most likely meant; ties keep the first.
+func closest(causes []*jsonschema.ValidationError) *jsonschema.ValidationError {
+	best, depth := causes[0], -1
+	for _, c := range causes {
+		if d := deepest(c); d > depth {
+			best, depth = c, d
+		}
+	}
+	return best
+}
+
+// deepest returns the longest instance location among the leaves under v.
+func deepest(v *jsonschema.ValidationError) int {
+	d := len(v.InstanceLocation)
+	for _, c := range v.Causes {
+		d = max(d, deepest(c))
+	}
+	return d
+}
+
+// maxEnum bounds how many allowed values an enum message lists.
+const maxEnum = 6
+
+// leafMessage strips the location prefix and shortens long enum lists.
+func leafMessage(v *jsonschema.ValidationError, path string) string {
+	if e, ok := v.ErrorKind.(*kind.Enum); ok && len(e.Want) > maxEnum {
+		vals := make([]string, maxEnum)
+		for i, w := range e.Want[:maxEnum] {
+			vals[i] = fmt.Sprintf("%q", w)
+		}
+		return fmt.Sprintf("value must be one of %s, … (%d allowed values)", strings.ReplaceAll(strings.Join(vals, ", "), `"`, "'"), len(e.Want))
+	}
+	return strings.TrimPrefix(v.Error(), "at '"+path+"': ")
+}
+
+// jsonPointer renders an instance location as a JSON Pointer.
+func jsonPointer(tokens []string) string {
+	var sb strings.Builder
+	for _, tok := range tokens {
+		sb.WriteString("/" + strings.ReplaceAll(strings.ReplaceAll(tok, "~", "~0"), "/", "~1"))
+	}
+	return sb.String()
 }

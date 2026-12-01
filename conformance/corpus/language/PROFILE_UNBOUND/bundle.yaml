@@ -1,0 +1,90 @@
+dsl: alexandria.profiles/v1
+kind: OdrlProfile
+
+profile:
+  id: https://example.com/odrl/profile/colors
+  version: 1.0.0
+  title:
+    en: Color Labels ODRL Profile
+    es: Perfil ODRL de etiquetas de color
+  description:
+    en: ODRL profile for applying colour labels to assets.
+  publisher: GING-DIT, Universidad Politécnica de Madrid
+  license: https://creativecommons.org/licenses/by/4.0/
+  base_url: https://example.com/odrl/profile/colors
+
+namespaces:
+  col: https://example.com/ns/colors#
+
+adopted:
+  left_operands:
+    - term: odrl:dateTime
+      signature:
+        datatype: xsd:dateTime
+        operators: [eq, lt, lteq, gt, gteq]
+
+terms:
+  - id: putColor
+    kind: action
+    included_in: odrl:use
+    label: { en: Put color }
+    definition:
+      en: To assign a colour label to the Asset.
+
+  - id: color
+    kind: left_operand
+    label: { en: Color }
+    definition:
+      en: The colour label assigned by the action.
+    signature:
+      value_kind: iri
+      values: [col:red, col:green, col:blue, col:yellow]
+      operators: [eq, neq]
+
+  - id: red
+    kind: right_operand
+    label: { en: Red }
+    definition: { en: The colour red (#FF0000). }
+  - id: green
+    kind: right_operand
+    label: { en: Green }
+    definition: { en: The colour green (#00FF00). }
+  - id: blue
+    kind: right_operand
+    label: { en: Blue }
+    definition: { en: The colour blue (#0000FF). }
+  - id: yellow
+    kind: right_operand
+    label: { en: Yellow }
+    definition: { en: The colour yellow (#FFFF00). }
+
+rules:
+  actions: closed        # closed | open
+---
+dsl: alexandria.profiles/v1
+kind: OdrlProfile
+profile:
+  id: https://example.com/odrl/profile/other
+  title: { en: Other }
+  publisher: X
+  license: https://example.com/l
+  base_url: https://example.com/odrl/profile/other
+namespaces:
+  oth: https://example.com/ns/other#
+---
+dsl: alexandria.profiles/v1
+kind: SpaceProfile
+space:
+  id: https://example.com/spaces/demo
+  version: 1.0.0
+  title: { en: Demo }
+  operator: https://example.com/party/demo-authority
+  base_url: https://example.com/spaces/demo
+bindings:
+  - slot: odrl
+    profile: https://example.com/odrl/profile/colors
+    source: internal
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: policy_intake }
+      - { role: shacl, applies_to: policy_intake }
