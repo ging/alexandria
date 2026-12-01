@@ -4,22 +4,84 @@ url: '{{hubUrl}}/v1/namespaces/{{namespace}}/drafts/{{draftId}}'
 order: 3000
 headers:
 - key: Content-Type
-  value: application/json
+  value: application/yaml
 - key: If-Match
   value: '{{draftEtag}}'
 body:
   type: text
-  content: "{\n  \"version\": \"1.0.0\",\n  \"profiles\": [\n    \"{{hubUrl}}/pub/{{namespace}}/profiles/odrl/1.0.0\"\
-    \n  ],\n  \"slots\": [\n    {\n      \"slot\": \"policy\",\n      \"obligation\": \"mandatory\",\n\
-    \      \"applies_to\": [\n        \"policy_intake\"\n      ]\n    }\n  ],\n  \"files\": [\n    {\n\
-    \      \"path\": \"schemas/policy.schema.json\",\n      \"media_type\": \"application/schema+json\"\
-    ,\n      \"role\": \"json-schema\",\n      \"slot\": \"policy\",\n      \"applies_to\": [\n      \
-    \  \"policy_intake\"\n      ],\n      \"content\": {\n        \"type\": \"object\",\n        \"properties\"\
-    : {\n          \"action\": {\n            \"enum\": [\n              \"odrl:use\",\n             \
-    \ \"ex:access\"\n            ]\n          }\n        },\n        \"required\": [\n          \"action\"\
-    \n        ]\n      }\n    }\n  ]\n}"
+  content: |
+    dsl: alexandria.profiles/v1
+    kind: OdrlProfile
+    profile:
+      id: https://mobility.example/odrl/profile/mobility
+      version: 1.0.0
+      title: { en: GreenCity Mobility Policy Profile }
+      publisher: GreenCity Mobility Authority
+      license: https://creativecommons.org/licenses/by/4.0/
+      base_url: https://mobility.example/odrl/profile/mobility
+    namespaces:
+      mob: https://mobility.example/ns/
+    adopted:
+      left_operands:
+        - term: odrl:dateTime
+          signature:
+            datatype: xsd:dateTime
+            operators: [eq, lt, lteq, gt, gteq]
+    terms:
+      - id: shareTelemetry
+        kind: action
+        included_in: odrl:use
+        label: { en: Share Telemetry }
+        definition: { en: Access and stream real-time fleet telemetry datasets. }
+        status: deprecated
+        replaced_by: odrl:read
+      - id: region
+        kind: left_operand
+        label: { en: Authorized Region }
+        definition: { en: Geographic zone where telemetry may be processed. }
+        signature:
+          datatype: xsd:string
+          operators: [eq, isAnyOf]
+    rules:
+      actions: closed
+    ---
+    dsl: alexandria.profiles/v1
+    kind: SpaceProfile
+    space:
+      id: https://mobility.example/spaces/mobility
+      version: 1.0.0
+      title: { en: GreenCity Mobility Dataspace }
+      operator: https://mobility.example/party/authority
+      base_url: https://mobility.example/spaces/mobility
+    lifecycle:
+      grace_window: P30D
+      freshness:
+        ttl: PT24H
+        max_staleness: P7D
+      degraded:
+        policy_intake: continue
+        dsp_message: continue
+    bindings:
+      - slot: odrl
+        profile: https://mobility.example/odrl/profile/mobility
+        source: internal
+        version: "=1.0.0"
+        obligation: mandatory
+        conformance:
+          - { role: json-schema, applies_to: policy_intake }
+          - { role: shacl, applies_to: policy_intake }
+      - slot: dsp
+        profile: https://w3id.org/dspace/2025/1
+        source: vendored
+        version: "=2025-1"
+        obligation: mandatory
+        conformance:
+          - { role: json-schema, applies_to: dsp_message }
 scripts:
 - type: afterResponse
   language: text/javascript
-  code: "pm.test('200 and updated ETag', () => {\n  pm.response.to.have.status(200);\n  pm.collectionVariables.set('draftEtag',\
-    \ pm.response.headers.get('ETag'));\n});"
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      pm.collectionVariables.set('draftEtag', pm.response.headers.get('ETag'));
+    });

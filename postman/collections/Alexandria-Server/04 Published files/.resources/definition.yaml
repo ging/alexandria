@@ -1,0 +1,5 @@
+$kind: request-group
+description: 'Everything a participant can read without a token: the signed listing and records, the files of the release and the Hub context.'
+order: 5000
+auth:
+  type: noauth

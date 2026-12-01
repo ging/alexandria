@@ -1,0 +1,20 @@
+$kind: http-request
+method: POST
+url: '{{hubUrl}}/v1/namespaces'
+order: 1000
+headers:
+- key: Content-Type
+  value: application/json
+body:
+  type: text
+  content: '{"slug":"parking"}'
+auth:
+  type: noauth
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('401', () => {
+      pm.response.to.have.status(401);
+      pm.expect(pm.response.json().code).to.eql('API_UNAUTHENTICATED');
+    });

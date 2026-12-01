@@ -1,0 +1,15 @@
+$kind: http-request
+method: GET
+url: '{{hubUrl}}/v1/events?limit=20'
+order: 2000
+auth:
+  type: bearer
+  credentials:
+    token: '{{adminToken}}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+    });

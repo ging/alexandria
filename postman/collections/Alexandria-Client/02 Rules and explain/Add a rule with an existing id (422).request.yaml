@@ -1,0 +1,47 @@
+$kind: http-request
+method: POST
+url: '{{clientAdmin}}/rules'
+order: 7000
+headers:
+- key: Content-Type
+  value: application/json
+- key: If-Match
+  value: '{{rulesEtag}}'
+body:
+  type: text
+  content: |-
+    {
+      "id": "contract-request",
+      "priority": 110,
+      "listener": "dsp-ingress",
+      "match": {
+        "method": "POST",
+        "path": "/negotiations/{providerPid}/request",
+        "body": [
+          {
+            "pointer": "/@type",
+            "one_of": [
+              "ContractRequestMessage",
+              "dspace:ContractRequestMessage"
+            ]
+          }
+        ]
+      },
+      "message": "ContractRequestMessage",
+      "verify": {
+        "gates": [
+          "dsp_message",
+          "policy_intake"
+        ],
+        "select": "/offer"
+      },
+      "mode": "enforce"
+    }
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('422', () => {
+      pm.response.to.have.status(422);
+      pm.expect(pm.response.json().code).to.eql('RULES_DUPLICATE_ID');
+    });

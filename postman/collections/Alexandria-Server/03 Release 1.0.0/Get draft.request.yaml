@@ -5,4 +5,8 @@ order: 2000
 scripts:
 - type: afterResponse
   language: text/javascript
-  code: pm.test('200 draft with ETag', () => pm.response.to.have.status(200));
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      pm.collectionVariables.set('draftEtag', pm.response.headers.get('ETag'));
+    });

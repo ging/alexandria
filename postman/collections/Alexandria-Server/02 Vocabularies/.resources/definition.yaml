@@ -1,0 +1,3 @@
+$kind: request-group
+description: Sergio registers the compiled mobility vocabulary as a hosted vocabulary and mirrors the DCAT-AP context served by the lab connector as a proxy vocabulary.
+order: 3000

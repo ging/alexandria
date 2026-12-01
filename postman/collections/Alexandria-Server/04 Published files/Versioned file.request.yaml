@@ -1,0 +1,12 @@
+$kind: http-request
+method: GET
+url: '{{hubUrl}}/pub/{{namespace}}/1.0.0/profiles/odrl/mobility/1.0.0/shapes.ttl'
+order: 5000
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |
+    pm.test('200', () => {
+      pm.response.to.have.status(200);
+      pm.expect(pm.response.headers.get('Cache-Control')).to.include('immutable');
+    });
