@@ -32,6 +32,15 @@
     "profiles": [
       "https://hub.example.com/pub/demo/profiles/odrl/2.0.0"
     ],
+    "slots": [
+      {
+        "slot": "odrl",
+        "obligation": "mandatory",
+        "applies_to": [
+          "policy_intake"
+        ]
+      }
+    ],
     "files": [
       {
         "path": "contexts/demo.jsonld",
