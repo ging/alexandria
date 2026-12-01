@@ -5,19 +5,15 @@ description: "PoC decisions DP-1 to DP-14, implementation decisions, open questi
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
-# 0010. Vocabulary Hub v0.3.0 Decisions (`DP-1`..`DP-14`) & Open Questions
-
 <Callout type="info">
-**Status:** Superseded by [0011](./0011-vhub-v040-specification) &nbsp;|&nbsp; **Date:** 2026-11-11 &nbsp;|&nbsp; Supersedes [0009](./0009-vhub-poc-decisions-and-open-questions)
+**Status:** Superseded by [0011](/docs/adr/0011-vhub-v040-specification) &nbsp;|&nbsp; **Date:** 2026-11-11 &nbsp;|&nbsp; Supersedes [0009](/docs/adr/0009-vhub-poc-decisions-and-open-questions)
 </Callout>
 
 ## Context
 
 The repository moved from specification v0.2.1 to **v0.3.0**. The new version introduces namespaces and stewards, OAuth 2.0 access tokens validated through JWKS, a vocabulary registry, W3C Verifiable Credentials with `eddsa-jcs-2022` proofs in place of the previous signature envelope, JSON-LD responses and a dynamic client rule set. The earlier identity and wallet prototype was removed.
 
-This record summarizes the decisions under which v0.3.0 was implemented. The authoritative texts are [`DECISIONS.md`](https://github.com/ging/alexandria/blob/main/DECISIONS.md) and [`OPEN_QUESTIONS.md`](https://github.com/ging/alexandria/blob/main/OPEN_QUESTIONS.md).
-
----
+This record summarizes the decisions under which v0.3.0 was implemented. The original working notes were kept in `DECISIONS.md` and `OPEN_QUESTIONS.md`.
 
 ## 1. PoC Decisions
 
@@ -38,8 +34,6 @@ This record summarizes the decisions under which v0.3.0 was implemented. The aut
 | **DP-13** | Vocabulary proxy | `https` upstreams with timeouts and redirect limits; `http://localhost` only in the laboratory. |
 | **DP-14** | Laboratory security | Local keys, tokens and self-signed certificates are for laboratory use only. |
 
----
-
 ## 2. Implementation Decisions
 
 1. **Binary names.** `alexandria-server`, `alexandria-client` and `alexandriac`, keeping the package hierarchy of the specification.
@@ -51,8 +45,6 @@ This record summarizes the decisions under which v0.3.0 was implemented. The aut
 7. **OpenTelemetry-compatible logging.** Inner layers use `log/slog` and `logx` only; the composition roots set up `internal/telemetry`.
 
 Later additions under the same rules: the **console** (`gui/`), embedded with the `gui` build tag through `internal/webui` and thin `http_ui` adapters, and the **interactive flow of `fake-idp`** (Authorization Code with PKCE) used for browser sign-in.
-
----
 
 ## 3. Open Questions (`Q18`–`Q22`)
 
@@ -66,8 +58,6 @@ None blocks v1.
 | **Q21** | Expiry of entries in the client agreement registry. | Entries are kept indefinitely. |
 | **Q22** | Host allow-list for proxy vocabularies. | `vocab.proxy_allow`, plus the laboratory-only localhost option. |
 
----
-
 ## 4. Specification Observations
 
 | ID | Observation | Handling |
@@ -78,8 +68,6 @@ None blocks v1.
 | **G12** | §3.5 and §3.9 disagree on whether the admin reads namespace events. | The §3.5 table is applied: stewards only. |
 
 One catalog code, `VERDICT_SHACL_WARNING`, is unreachable because of `DP-7`.
-
----
 
 ## Consequences
 

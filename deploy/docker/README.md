@@ -1,14 +1,17 @@
-# Docker Compose Deployment (Caddy + PostgreSQL + Keycloak)
+# Deploy with Docker Compose
 
-This directory deploys Alexandria with Docker Compose:
+This directory runs Alexandria with Docker Compose on one machine. The base stack is a Hub with a production-like setup: PostgreSQL for storage, Keycloak as the identity provider and Caddy terminating TLS in front of both. The `demo` profile adds an Edge Client and the lab connector, so you can follow the tutorials against real infrastructure.
 
-- `caddy:2.9-alpine`: reverse proxy terminating TLS in front of the Hub and Keycloak (`*.127.0.0.1.nip.io` with a local CA by default, or Let's Encrypt for real domains).
-- `postgres:17-alpine`: shared PostgreSQL instance initialized with three databases (`keycloak`, `alexandria_hub` with immutability triggers on append-only tables, and `alexandria_client`).
-- `quay.io/keycloak/keycloak:26.2`: OAuth 2.0 / OIDC provider with an auto-imported `alexandria` realm, RFC 9068 access tokens (`typ: at+jwt`), audience `alexandria-vhub`, the `roles` claim (`vhub-admin`), PKCE (`S256`) for `/ui/`, and CLI/M2M clients.
-- `ghcr.io/ging/alexandria/server:latest` (`alexandria-server`): Vocabulary Hub with the embedded web console (`/ui/`).
-- Optional `demo` profile (`--profile demo`): adds `ghcr.io/ging/alexandria/client:latest` (`alexandria-client`, PostgreSQL state, auto-discovering `hub_did`) and `ghcr.io/ging/alexandria/fake-connector:latest` (`fake-connector`).
+| Service | Image | Role |
+| --- | --- | --- |
+| Caddy | `caddy:2.9-alpine` | Terminates TLS for the Hub and Keycloak, with a local CA for `*.127.0.0.1.nip.io` or Let's Encrypt for real domains. |
+| PostgreSQL | `postgres:17-alpine` | Databases for Keycloak, the Hub and the client. |
+| Keycloak | `quay.io/keycloak/keycloak:26.2` | Issues RFC 9068 access tokens with audience `alexandria-vhub` and the `vhub-admin` role, from an auto-imported `alexandria` realm. |
+| Hub | `ghcr.io/ging/alexandria/server:latest` | `alexandria-server` with the web Console at `/ui/`. |
+| Edge Client (`demo`) | `ghcr.io/ging/alexandria/client:latest` | `alexandria-client` with PostgreSQL state. It discovers the Hub DID on start. |
+| Lab connector (`demo`) | `ghcr.io/ging/alexandria/fake-connector:latest` | Acknowledges every DSP request it receives. |
 
-## Quick Start (Local `*.127.0.0.1.nip.io`)
+## Start the stack
 
 By default, Compose pulls the prebuilt multi-arch images from GHCR (`ALEXANDRIA_IMAGE_REGISTRY=ghcr.io/ging/alexandria`, `ALEXANDRIA_TAG=latest`). From the repository root (using `task`, `make`, or `docker compose` directly):
 
@@ -37,7 +40,7 @@ docker compose -f deploy/docker/docker-compose.yaml --profile demo up -d
 docker compose -f deploy/docker/docker-compose.yaml --profile demo up -d --build
 ```
 
-### Trusting Caddy's Local CA
+### Trust Caddy's local CA
 
 When `CADDY_TLS=internal` (the default), Caddy signs certificates for `hub.127.0.0.1.nip.io` and `auth.127.0.0.1.nip.io` with its local CA. Export and trust it once so browsers (for OIDC login in `/ui/`) and `curl` accept the local certificates without warnings:
 
@@ -52,7 +55,7 @@ sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keyc
 sudo cp deploy/docker/caddy-root.crt /usr/local/share/ca-certificates/alexandria-caddy.crt && sudo update-ca-certificates
 ```
 
-## Endpoints and Credentials
+## Addresses and credentials
 
 | Service | URL | Notes |
 |:---|:---|:---|
@@ -63,7 +66,7 @@ sudo cp deploy/docker/caddy-root.crt /usr/local/share/ca-certificates/alexandria
 | Client admin and console (`demo`) | `http://127.0.0.1:9090/ui/` | Status, dynamic rules, `:explain`, `POST /sync` |
 | Client DSP ingress (`demo`) | `http://127.0.0.1:9080` | L7 proxy in front of `fake-connector` |
 
-### Preconfigured Realm Users
+### Users in the realm
 
 | User | Password | Role | Fixed `sub` |
 |:---|:---|:---|:---|
@@ -72,7 +75,7 @@ sudo cp deploy/docker/caddy-root.crt /usr/local/share/ca-certificates/alexandria
 
 A confidential `alexandria-m2m` client (`secret: alexandria-m2m-secret`) with `client_credentials` enabled is also included for automated pipelines.
 
-## Smoke Test with `curl`
+## Make a first request
 
 ```bash
 # Export Caddy's local CA for curl
@@ -91,7 +94,7 @@ ANA_TOKEN=$(curl -fsSL -X POST \
 curl -i -X POST "https://hub.127.0.0.1.nip.io:8443/v1/namespaces" \
   -H "Authorization: Bearer $ANA_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"slug":"mobility","displayName":"GreenCity Mobility"}'
+  -d '{"slug":"mobility","title":"GreenCity Mobility"}'
 
 # Assign sergio as steward of "mobility"
 curl -i -X POST "https://hub.127.0.0.1.nip.io:8443/v1/namespaces/mobility/stewards" \
@@ -104,7 +107,9 @@ curl -i -X POST "https://hub.127.0.0.1.nip.io:8443/v1/namespaces/mobility/stewar
   }'
 ```
 
-## Using a Real Domain with Let's Encrypt
+From here you can follow the [second tutorial](https://ging.github.io/alexandria/docs/tutorials/02-hub-governance-lifecycle/) against this stack. Use `https://hub.127.0.0.1.nip.io:8443` as the Hub, the Keycloak tokens above instead of the lab tokens, and a token for `sergio` for the steward steps.
+
+## Use a real domain with Let's Encrypt
 
 1. Point DNS `A`/`AAAA` records for your subdomains (for example `hub.example.org` and `auth.example.org`) to the Docker host.
 2. Configure `deploy/docker/.env` (pin `ALEXANDRIA_TAG` to a release tag):

@@ -1,0 +1,45 @@
+---
+title: OpenAPI and Postman
+description: Machine-readable descriptions of the Hub and Edge Client APIs, and Postman collections that walk through the GreenCity tutorials.
+---
+
+Two OpenAPI 3.1 documents describe the HTTP interfaces. Use them to generate a client, to browse the operations interactively or to check a proxy configuration. The [endpoint reference](/docs/development/endpoints) lists the same routes in prose.
+
+| Document | Covers | Browse | Download |
+| --- | --- | --- | --- |
+| Hub | The `/v1` management API, the public `/pub` tree and the `did:web` document. | [Interactive reference](https://ging.github.io/alexandria/openapi/hub.html) | [`hub.openapi.yaml`](https://ging.github.io/alexandria/openapi/hub.openapi.yaml) |
+| Edge Client | The admin listener: status, synchronization, rules, explain, agreements, audit, health and metrics. | [Interactive reference](https://ging.github.io/alexandria/openapi/client.html) | [`client.openapi.yaml`](https://ging.github.io/alexandria/openapi/client.openapi.yaml) |
+
+The sources live in [`spec/openapi/`](https://github.com/ging/alexandria/tree/main/spec/openapi) of the repository. The documentation build copies them into the site, so the published files always match the branch the site was built from.
+
+The OpenAPI documents describe shapes. The normative schemas of the signed documents, the rule set and the verdict event are the JSON Schemas in [`spec/schemas/`](https://github.com/ging/alexandria/tree/main/spec/schemas), which the tests validate every emitted document against.
+
+## Postman collections
+
+The repository ships two collections in [`postman/`](https://github.com/ging/alexandria/tree/main/postman), in Postman's version-control format: open the folder from Postman's **Files** view, or import it. They follow the [GreenCity tutorials](/docs/tutorials) step by step, and every request has a test script that checks the status and the key fields of the response.
+
+| Collection | Folders |
+| --- | --- |
+| `Alexandria-Server` | Lab identity provider, namespaces and stewards, vocabularies, release 1.0.0, published files, release 2.0.0, events, errors, revocation. |
+| `Alexandria-Client` | Status and synchronization, rules and explain, DSP traffic, after the revocation. |
+
+To run them, start the lab from the [quickstart](/docs/getting-started/quickstart#start-the-lab-used-by-the-tutorials), then create long-lived tokens for the `alexandria-local` environment:
+
+```bash
+./bin/fake-idp token -clock-file var/clock --ttl 2400h --sub ana --admin   # adminToken
+./bin/fake-idp token -clock-file var/clock --ttl 2400h --sub sergio        # stewardToken
+./bin/fake-idp token -clock-file var/clock --ttl 2400h --sub eve           # unprivilegedToken
+```
+
+Turn off SSL certificate verification in Postman's settings, because the lab Hub uses a self-signed certificate. Run the folders in this order on a fresh lab. The collections cannot move the lab clock, so the clock changes are commands you run in a terminal between folders.
+
+| Step | Run | Clock before running it |
+| --- | --- | --- |
+| 1 | Server folders 00 to 04 | `2026-09-01T09:00:00Z` |
+| 2 | Start the Edge Client as in the [third tutorial](/docs/tutorials/03-edge-validation-sidecar#start-the-client), then Client folders 01 and 02 | unchanged |
+| 3 | Server folders 05 to 07 | `echo 2026-10-01T10:00:00Z > var/clock` |
+| 4 | Client folders 01 and 03 | `echo 2026-10-10T12:00:00Z > var/clock` |
+| 5 | Server folder 08 | `echo 2026-11-10T00:00:00Z > var/clock` |
+| 6 | Client folder 04 | `echo 2026-11-12T00:00:10Z > var/clock` |
+
+Each folder's description repeats the clock it expects. Running a folder twice, or out of order, makes some tests fail on purpose: a namespace cannot be created twice, and a revoked version stays revoked. To start again, stop the lab, delete `var/` and `fake-idp.key`, and start it again.

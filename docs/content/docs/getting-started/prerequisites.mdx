@@ -1,46 +1,32 @@
 ---
-title: Prerequisites
-description: Tooling and default network ports for building and running Alexandria.
+title: Tools and ports
+description: Install the tools for the example you want to run and check which addresses it will use.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+## Build from source
 
-# Prerequisites
+The command-line demo uses Go and Make. Use the Go version declared in [go.mod](https://github.com/ging/alexandria/blob/main/go.mod), then run commands from the repository root so the binaries can find the sample configurations and rule seed.
 
----
+```bash
+go version
+make build
+```
 
-## Tooling
+The build produces `alexandriac`, `alexandria-server`, `alexandria-client`, `fake-idp` and `fake-connector` in `bin/`. The demo starts processes on free ports and stores its data in a temporary directory.
 
-| Tool | Version | Needed for |
-|:---|:---:|:---|
-| **Go** | as pinned in `go.mod` | Building the binaries and running every test suite. SQLite is embedded (`modernc.org/sqlite`, no `cgo`). |
-| **GNU Make** or **[Task](https://taskfile.dev)** | any recent | The `Makefile` and `Taskfile.yaml` expose the same targets. |
-| **Node.js and pnpm** | 20+ / 10+ | Optional. The console (`gui/`) and this documentation site (`docs/`). |
-| **Python 3** | 3.10+ | Optional. The Jupyter tutorials in `tutorial/`. |
+For the web console or the documentation site, use Node.js 22 and pnpm 10. The Jupyter tutorials also need Python 3 with `venv` and pip. For the container lab, Docker with Compose can pull prebuilt images. The [kind guide](https://github.com/ging/alexandria/blob/main/deploy/k8s/README.md) lists the additional Kubernetes tools.
 
-<Callout type="info">
-`make build test conformance e2e trace` needs only Go. No containers, databases or external services are required: the demo and the end-to-end test start the real binaries on free local ports.
-</Callout>
+## Addresses in the four-process lab
 
----
+The [quickstart](/docs/getting-started/quickstart) starts the following services on loopback. Only the Hub uses HTTPS in this configuration.
 
-## Default Ports
+| Port | Service | What to use it for |
+| --- | --- | --- |
+| 8443 | Hub | Publish profiles under `/v1`, read releases under `/pub`, or open the embedded console at `/ui/`. |
+| 9400 | Identity provider | Sign in to the console or obtain tokens for the Hub. |
+| 8282 | Test connector | Receive the requests forwarded by the Edge Client. |
+| 9080, 9081 | Edge Client | Send inbound DSP traffic to port 9080 or outbound traffic through port 9081. |
+| 9090 | Client administration | Inspect status, edit rules, request a sync or open the client's embedded console. |
+| 5273, 3000 | Development servers | Use port 5273 for the standalone console and port 3000 for Fumadocs. |
 
-These are the values of the sample configurations in `config/` and `deploy/`.
-
-| Port | Process | Listener | Purpose |
-|:---:|:---|:---|:---|
-| **8443** | `alexandria-server` | `listen` (HTTPS) | `/v1` management API, `/pub` publication and, when embedded, the console at `/ui/`. |
-| **9400** | `fake-idp` | — | OIDC discovery, JWKS, `/authorize`, `/token`. |
-| **8282** | `fake-connector` | — | Upstream DSP connector of the client. |
-| **9080** | `alexandria-client` | `dsp-ingress` | Reverse proxy for inbound DSP messages. |
-| **9081** | `alexandria-client` | `dsp-egress` | Forward proxy for outbound DSP messages. |
-| **9090** | `alexandria-client` | `admin` | Admin API, metrics and, when embedded, the console at `/ui/`. |
-| **5273** | Vite | — | Console development server (`make gui-dev`). |
-| **3000** | Next.js | — | Documentation development server (`make docs-dev`). |
-
-<Callout type="warn">
-Port `9090` is commonly taken by other tools. If the client admin listener fails to bind, change `listeners.admin.bind` in the client configuration.
-</Callout>
-
-The hub generates its Ed25519 signing key and a self-signed laboratory TLS certificate on first start when the configured files are absent. The client must be told to trust that certificate (`connection.tls.ca` in the section layout, or the `-hub-ca` flag).
+If a port is already in use, you can still run the automated demo. For the interactive lab, change the relevant address in the [configuration](/docs/getting-started/configuration) and adjust the URLs in your commands.

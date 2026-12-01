@@ -1,8 +1,9 @@
 {
-  "title": "API & Development",
+  "title": "API and development",
   "pages": [
     "index",
     "endpoints",
+    "openapi",
     "authentication",
     "observability",
     "conformance",

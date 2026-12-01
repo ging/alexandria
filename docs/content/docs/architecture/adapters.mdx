@@ -1,54 +1,56 @@
 ---
 title: Adapters
-description: Driving and driven adapters of alexandria-server and alexandria-client and the ports they implement.
+description: The adapters that connect each context to HTTP, storage, keys and the network, and how to swap one.
 ---
 
-# Adapters
+An adapter is either driving or driven. A driving adapter receives something from outside, such as an HTTP request or a timer tick, and calls a use case. A driven adapter is called by a use case through a port, for example to store a draft or download a package. Use cases only see the port, so the same use case runs on SQLite in a test and on PostgreSQL in a deployment.
 
----
-
-## Server (`internal/server/adapters`)
+## Hub adapters (`internal/server/adapters`)
 
 | Adapter | Kind | Role |
-|:---|:---|:---|
-| `http_v1` | Driving | The `/v1` management API: bearer authentication, routing and compact JSON-LD projections. |
-| `http_pub` | Driving | The `/pub` tree, routed by path shape, plus the embedded context and vocabulary. |
-| `http_ui` | Driving | The embedded console under `/ui/` (with the `gui` build tag). |
-| `httpx` | Shared | Problem documents with `@context`, status mapping and the `Date` header driven by the hub clock. |
-| `scheduler` | Driving | Periodic listing re-issuance and signing-key checks. |
-| `jwt_jwks` | Driven | Token validation `A1`–`A5` with JWKS discovered through OIDC. |
-| `sqlite` | Driven | The `Store` port; immutable tables protected by triggers. |
-| `blob_fs` | Driven | Content-addressed blobs on disk. |
-| `signer_file` | Driven | The Ed25519 hub key in a PEM file. |
-| `did_resolver` | Driven | `did:key` and `did:web` resolution. |
-| `fetch_http` | Driven | Proxy vocabulary upstreams, with timeouts, redirect limits and the host allow-list. |
-| `compiler_poc` | Driven | Draft compiler for the JSON draft format (`DP-6`). |
-| `compiler_dsl` | Driven | Draft compiler for the YAML profile language. |
+| --- | --- | --- |
+| `http_v1` | Driving | The `/v1` management API: bearer authentication, routing and compact JSON-LD responses. |
+| `http_pub` | Driving | The public `/pub` tree, the Hub's own context and vocabulary, and the `did:web` document. |
+| `http_ui` | Driving | The embedded Console under `/ui/`, present when built with the `gui` tag. |
+| `scheduler` | Driving | Reissues listings before they go stale and checks the signing key on the Hub clock. |
+| `httpx` | Shared | Problem documents with `@context`, status mapping and the `Date` header. |
+| `jwt_jwks` | Driven | Validates access tokens, fetching each issuer's keys through OpenID Connect discovery. |
+| `postgres`, `sqlite` | Driven | Implement every persistence port. Released data lives in tables whose triggers reject updates and deletes. |
+| `blob_fs` | Driven | Content-addressed file bytes under `<dir>/sha256/<hex>`, written once. |
+| `signer_file` | Driven | The Ed25519 Hub key in a PEM file, generated on first start. Intended for the lab. |
+| `did_resolver` | Driven | Resolves `did:key` locally and `did:web` over HTTPS for the signing-key check. |
+| `fetch_http` | Driven | Downloads proxy vocabularies over HTTPS with redirect, size and time limits and a host allow list. |
+| `compiler_dsl` | Driven | The default compiler for `alexandria.profiles/v1` YAML. |
+| `compiler_poc` | Driven | The compiler for the older JSON draft format of the proof of concept. |
 
----
-
-## Client (`internal/client/adapters`)
+## Client adapters (`internal/client/adapters`)
 
 | Adapter | Kind | Role |
-|:---|:---|:---|
-| `proxy_dsp` | Driving | The traffic listeners. Uses the HTTP transport directly so forwarded bytes and headers are untouched. |
-| `status_http` | Driving | The admin API. |
-| `http_ui` | Driving | The embedded console under `/ui/` on the admin listener. |
-| `sync_timer` | Driving | Triggers synchronization, garbage collection and the state watcher. |
-| `http_hub` | Driven | `HubAPI` over HTTPS. |
-| `did_resolver` | Driven | Hub DID document resolution. |
-| `evaluator_poc` | Driven | Offline JSON-LD context check and JSON Schema evaluation (`DP-7`). |
-| `store_sqlite` | Driven | Continuity, rules and agreements. |
-| `package_fs` | Driven | Verified packages in atomic directories. |
-| `events` | Driven | The event sink. |
-| `metrics` | Driven | The OpenMetrics registry. |
+| --- | --- | --- |
+| `proxy_dsp` | Driving | The traffic listeners in `proxy` mode. It reads the body as bytes and forwards them unchanged. |
+| `authz_http` | Driving | The traffic listeners in `validator` mode. An external proxy asks for a decision and the client only answers. |
+| `status_http` | Driving | The admin API: status, versions, rules, explain, agreements, audit, health and metrics. |
+| `http_ui` | Driving | The embedded Console on the admin listener. |
+| `sync_timer` | Driving | Starts a sync when one is due, runs garbage collection and watches for state changes. |
+| `http_hub` | Driven | Downloads the listing from `/v1` and manifests and files from `/pub`, without credentials. |
+| `did_resolver` | Driven | Resolves the Hub DID. |
+| `evaluator` | Driven | Runs JSON Schema on the JSON message and SHACL Core on its expanded RDF graph, offline. |
+| `store_postgres`, `store_sqlite` | Driven | Continuity, the rule set and the agreement registry. |
+| `package_fs` | Driven | Verified packages on disk, one directory per manifest digest. |
+| `events` | Driven | Writes events to a JSON Lines file or posts each one to an HTTP endpoint. |
+| `metrics` | Driven | The OpenMetrics exposition served on `/metrics`. |
 
----
+## Swapping an adapter
 
-## Replacing an Adapter
+Because the use cases depend only on ports, choosing an implementation is a decision made in `module.go` from the configuration. Three choices are available without changing code.
 
-Because use cases depend only on ports, swapping an implementation is a change in `module.go`:
+The storage target selects the database. Both binaries accept `-db` with a SQLite file path or a PostgreSQL URI, and the module opens the matching adapter.
 
-- `compiler: poc` or `dsl` selects the draft compiler.
-- `-clock-file` replaces the system clock with a file clock for deterministic replays.
-- Tests wire in-memory doubles from `internal/testkit` behind the same ports.
+```bash
+./bin/alexandria-server -config config/server.yaml \
+  -db 'postgres://alexandria:alexandria@127.0.0.1:5432/hub?sslmode=disable'
+```
+
+The `compiler` setting selects `dsl` (the default) or `poc` for Hub drafts. The `-clock-file` flag replaces the system clock with a clock that reads the current instant from a file, which is how the demo and the notebooks move time forward across release dates.
+
+Tests use the same mechanism. `internal/testkit` provides in-memory doubles that implement the ports, and the test builds the module with them.

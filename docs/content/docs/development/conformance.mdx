@@ -1,76 +1,72 @@
 ---
-title: Conformance & Traceability
-description: How Alexandria proves the 88 requirements and every code of the two catalogs of specification 0.4, replays the worked example and generates the traceability matrix.
+title: Conformance and traceability
+description: How each requirement and each error code of the 0.4 specification is tied to a test, and how the release-transition scenario is replayed.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
+The specification lists 88 normative requirements and two closed catalogs of error codes, 72 for the Hub and the client and 43 for the profile language. The conformance suite answers one question for each of them: which test shows that the implementation does what the text says? A generator then checks that no requirement and no code is left without an answer.
 
-# Conformance & Traceability
-
----
-
-## 1. Coverage
+## What is covered
 
 | Dimension | Coverage | Where |
-|:---|:---:|:---|
-| Normative requirements | **88 / 88** | `REQ-SYS` (10), `REQ-HUB` (36), `REQ-CLI` (36), `REQ-DOC` (6), listed in `spec/requirements.tsv`. Each has at least one test named `TestT_<AREA>_<NNN>_…`. |
-| Hub catalog | **72 / 72** | One minimal negative case per code in `conformance/` (`TestN_EveryReachableCode`). |
-| Language catalog | **42 / 43** | One data case per code in `conformance/corpus/language/` (`TestLanguageCorpus`); `PARITY_MISMATCH` guards the compiler against itself and is exercised by a unit test. |
-| Scenario F6 | all rows | `TestE2E_F6` runs the four real binaries; `make demo` prints the table. |
-| Determinism | — | `conformance/determinism_test.go` checks that equal inputs give equal decisions (`REQ-SYS-001`). |
+| --- | --- | --- |
+| Requirements | 88 of 88 | `REQ-SYS` (10), `REQ-HUB` (36), `REQ-CLI` (36) and `REQ-DOC` (6), listed in `spec/requirements.tsv`. Each has at least one test named `TestT_<AREA>_<NNN>_…`. |
+| Hub and client codes | 72 of 72 | One minimal negative case per code in `conformance/negative_test.go`, run by `TestN_EveryReachableCode`. |
+| Language codes | 42 of 43 | One bundle per code in `conformance/corpus/language/`, run by `TestLanguageCorpus`. `PARITY_MISMATCH` is the compiler checking its own output, so no input can produce it on purpose. A unit test covers it instead. |
+| Release transition | Every row | `TestE2E_F6` runs the four real binaries against the expected table. |
+| Determinism | Equal inputs | `conformance/determinism_test.go` checks that two clients with the same inputs reach the same decisions and that the Hub computes the same dates. |
 
-<Callout type="info">
-Since 0.4 the Edge Client executes SHACL, so `VERDICT_SHACL_WARNING` has a negative case like every other Hub code.
-</Callout>
+Requirement tests live next to the code they exercise. The `conformance/` package holds only what cuts across the code: the negative cases, the language corpus, the determinism checks and the end-to-end scenario.
 
----
-
-## 2. Running It
+## Run the suite
 
 ```bash
 make conformance   # go test ./conformance/...
-make e2e           # TestE2E_F6 only, verbose
-make demo          # the four binaries and the F6 verdict table
-make trace         # regenerate and verify TRACEABILITY.md
+make e2e           # only TestE2E_F6, verbose
+make demo          # the four binaries, printing each row of the scenario
+make trace         # regenerate TRACEABILITY.md and fail on any gap
 ```
 
-`T-*` tests live next to the code they exercise; `conformance/` holds the cross-cutting ones: the negative corpus, the determinism check and the end-to-end scenario.
+`make trace` runs `conformance/trace`. It reads the requirement list, the two-line header comment of every production file, the test names and the code catalogs, then writes `TRACEABILITY.md` at the repository root. The file is generated, so it is not committed. The command fails if a requirement has no test or no implementing package, or if a reachable code has no negative case. CI runs it on every pull request.
 
----
+## The release-transition scenario
 
-## 3. Scenario F6
+The scenario called F6 in the specification follows one namespace through a breaking change. It is the most demanding test in the suite because it involves dates, two versions in force, signatures and agreements at once. All processes read the same file clock, so two and a half months replay in seconds and produce the same rows on every run.
 
-F6 follows one namespace over two and a half months:
+```mermaid
+flowchart TB
+    %% The F6 timeline: 1.0.0 is published, 2.0.0 opens a grace window, the old action is rejected after the cutoff, and a revocation ends the old agreement.
+    A["Sep 1: 1.0.0 published"] --> B["Oct 1: 2.0.0 approved, breaking"]
+    B --> C["Oct 3: 2.0.0 accepts new content, grace window opens"]
+    C --> D["Nov 2: cutoff for 1.0.0"]
+    D --> E["Nov 10: 1.0.0 revoked from Nov 12"]
+```
 
-1. `1.0.0` is published (`initial`) and takes effect after the propagation window.
-2. `2.0.0` (`breaking`) removes a policy action and opens a grace window.
-3. During the grace window, a message valid only under `1.0.0` is forwarded with a `VHub-Verdict` warning that names the sunset instant.
-4. After `enforced_from` plus the lease margin, the same message is rejected.
-5. An agreement captured under `1.0.0` keeps admitting transfers until `1.0.0` is revoked and the revocation takes effect.
+Version `1.0.0` allows the actions `odrl:use` and `ex:access`. Version `2.0.0` replaces `ex:access` with `odrl:read`. The demo sends three offers, `m1`, `m2` and `m3`, one per action, at several instants. This is how `m2`, the offer that only the old version accepts, behaves:
 
-All processes read the same file clock (`-clock-file`), so the whole timeline replays in seconds and gives the same table on every run.
+| Instant | What the client does with `m2` | Why |
+| --- | --- | --- |
+| Oct 2 | Forwards it, no warning | `2.0.0` is published but not yet in force. Only `1.0.0` applies. |
+| Oct 3, 09:59:55 | Forwards it with `VERDICT_NOT_IN_HEAD` | Five seconds early, but within the lease margin, so `2.0.0` is already the head. `1.0.0` still accepts the offer. |
+| Nov 2, 10:00:05 | Forwards it with the warning | Five seconds after the cutoff, still within the lease margin for the outgoing version. |
+| Nov 5 | Rejects it with `VERDICT_VIOLATION` | `1.0.0` no longer accepts new offers. |
 
----
+The warning header names the version that accepted the offer and its cutoff, so the partner learns exactly how long it has:
 
-## 4. Traceability Matrix
+```http
+VHub-Verdict: warning;gate=policy_intake;code="VERDICT_NOT_IN_HEAD";rule="contract-request";version="1.0.0";sunset=@1793613600
+```
 
-`make trace` runs `conformance/trace`, which regenerates [`TRACEABILITY.md`](https://github.com/ging/alexandria/blob/main/TRACEABILITY.md) and fails unless:
+An agreement `A1` made under `1.0.0` on October 10 keeps authorizing transfers after November 2, because a normal upgrade does not take away what was already agreed. On November 10 a steward revokes `1.0.0` with effect from November 12. The client records `AGREEMENT_REVOCATION_SCHEDULED`, still admits a transfer five seconds after the revocation instant (the lease margin again), and rejects the next one with `AGREEMENT_VERSION_REVOKED`.
 
-- every requirement maps to at least one module and one `T-*` test,
-- every production package declares the requirements it implements, and
-- every reachable catalog code has its negative case.
+The scenario also checks a rejection on the Hub side: approving `2.0.0` with a three-day grace window fails with `DATES_GRACE_TOO_SHORT`, because the minimum is seven days. The [fourth tutorial](/docs/tutorials/04-breaking-changes-and-f6) walks through the same transition by hand with the GreenCity profile.
 
-Packages declare their requirements in the two-line header comment of each file, which is where the generator reads them.
-
----
-
-## 5. Specification Documents
+## Specification files in the repository
 
 | Path | Content |
-|:---|:---|
-| `spec/schemas/` | Normative JSON Schemas of Appendix A (listing, record, client configuration, verdict event, rules, manifest) and the A.5 context. |
-| `spec/examples/` | Example documents validated by the tests. |
+| --- | --- |
+| `docs/internal/spec/` | The Vocabulary Hub and Profile Language 0.4 texts, the decision log and the development plan. |
+| `spec/schemas/` | The normative JSON Schemas: listing, record, manifest, client configuration, rules, verdict event, the profile language, and the Hub context. |
+| `spec/examples/` | Example documents that the tests validate against those schemas. |
 | `spec/requirements.tsv` | The requirement list. |
-| `internal/core/codes/catalog.tsv` | The code catalog. |
-| `conformance/vectors/eddsa-jcs-2022/` | The W3C test vector for the cryptosuite. |
-| `DECISIONS.md`, `OPEN_QUESTIONS.md` | PoC decisions and specification observations. |
+| `spec/catalogs/` | The two code catalogs, `hub-codes.tsv` and `language-codes.tsv`. |
+| `conformance/vectors/eddsa-jcs-2022/` | The W3C test vector for the signature cryptosuite. |

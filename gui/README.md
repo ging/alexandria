@@ -1,67 +1,37 @@
-# Alexandria Console (`gui/`)
+# Alexandria Console
 
-Web console for **alexandria-server** (C-HUB) and **alexandria-client** (C-CLI).
-React 19 · TypeScript · Vite · TanStack Router / Query / Table · Tailwind CSS v4 · Radix · CodeMirror.
+The console provides a browser view of the Hub and edge client. Use the Hub workspace to publish a profile, and the client workspace to inspect the resulting package, try a rule or trace a verdict. The [console guide](https://ging.github.io/alexandria/docs/vhub/console/) walks through each workspace.
 
-> Laboratory tool (DP-14): served either by the Vite dev server, which proxies the two binaries, or embedded in them with `-tags gui`. It is not a hardened production deployment.
+## Run it alongside the lab
 
-## Run
+Start the backend processes as described in the [quickstart](https://ging.github.io/alexandria/docs/getting-started/quickstart/). From the repository root, run:
 
-```bash
-cd gui
-pnpm install
-pnpm dev          # http://localhost:5273
+```sh
+make gui-dev
 ```
 
-Upstreams are proxied same-origin (no CORS, lab TLS certificate accepted). Override them in `gui/.env.local` (see `.env.example`):
+Open `http://localhost:5273/`. Vite proxies browser requests to the local processes. Override these defaults in `gui/.env.local` using the [environment example](.env.example).
 
-| Variable | Default | Proxied under |
-|:---|:---|:---|
+| Variable | Default upstream | Browser path |
+| --- | --- | --- |
 | `ALEXANDRIA_HUB_URL` | `https://127.0.0.1:8443` | `/api/hub` |
 | `ALEXANDRIA_CLIENT_ADMIN_URL` | `http://127.0.0.1:9090` | `/api/client` |
 | `ALEXANDRIA_OIDC_ISSUER` | `http://127.0.0.1:9400` | `/api/idp` |
 
-`pnpm build` type-checks and emits `dist/`; `pnpm preview` serves it with the same proxies.
+## Embed the console
 
-## Embedded in the binaries
-
-```bash
-make build-gui    # or: task build:gui
+```sh
+make build-gui
 ```
 
-This runs `pnpm build:embed` (output in `internal/webui/dist`, base path `/ui/`) and rebuilds both binaries with `-tags gui`. Each binary then serves its own half of the console, with no Node, Vite or proxy at runtime:
+Start the rebuilt binaries to serve the Hub workspace at `https://127.0.0.1:8443/ui/` and the client workspace on the admin listener at `http://127.0.0.1:9090/ui/`. The frontend runs in the browser. Node.js is needed only for development and building.
 
-| Binary | URL | Workspace |
-|:---|:---|:---|
-| `alexandria-server` | `{base}/ui/` (e.g. `https://127.0.0.1:8443/ui/`) | server, next to `/v1` and `/pub` |
-| `alexandria-client` | `http://{admin bind}/ui/` | client, on the admin listener only |
+## Sign in
 
-Plain `make build` and `go build ./...` stay free of the console (no `gui` tag, nothing mounted). When embedded, the hub injects its first accepted issuer and audience as the OIDC defaults, and the browser talks to the issuer directly, so the IdP must allow the hub origin (CORS) and the redirect URI `{base}/ui/auth/callback`. Open the hub console on the host of its configured `base`: `/pub` redirects are absolute and would otherwise be cross-origin.
+In the Hub workspace, open **Identity** and choose **Sign in with OIDC**. The browser uses Authorization Code with PKCE. The development callback is `http://localhost:5273/auth/callback`. For an embedded console, register `{hub-base}/ui/auth/callback` with the issuer and open the console on the configured Hub origin. The Hub checks the issuer, audience and permissions on each management request.
 
-## Authentication (OAuth 2.0 / OIDC)
+In the lab, sign in as `ana` to create a namespace and appoint a steward. Use `sergio` to work in that namespace after the appointment. You can also paste a laboratory access token. Saved identities use this origin’s browser storage. The client admin listener is unauthenticated and is intended for a trusted network.
 
-The hub is an OAuth 2.0 resource server (RFC 9068 `at+jwt`). The console obtains bearer tokens in two ways (identity menu, top right):
+## Work on the frontend
 
-- **Sign in with OIDC** — Authorization Code + PKCE (S256) with `state` and `nonce`, driven by the issuer's discovery document. Refresh tokens are redeemed silently before expiry and sign-out uses RP-initiated logout when `end_session_endpoint` is advertised. Register a *public* client with redirect URI `http://localhost:5273/auth/callback`. The issuer must be one the hub accepts (`auth_config.issuer`), and the access token must be a JWT carrying the hub audience and, for admins, the `vhub-admin` role.
-- **Access token** — paste a token. This is the path for the lab `fake-idp`, which only publishes discovery and JWKS: `./bin/fake-idp token --sub ana --admin --ttl 24h`.
-
-Several identities can be saved and switched (e.g. an admin and a steward). Tokens are kept in `localStorage` of this origin; the client admin API is unauthenticated.
-
-Hub roles: the **admin** creates namespaces, assigns stewards and reads the global event log; **stewards** perform every namespace operation (vocabularies, drafts, releases, revocation, namespace events).
-
-## Views
-
-**alexandria-server** — Namespaces · Overview and stewards · Vocabularies (hosted/proxy, revisions, content) · Authoring (draft → validate → propose → approve/reject) · Versions (signed listing, timeline, records, revoke) · Events · Publication (`/pub` explorer).
-
-**alexandria-client** — Status (state machine, listing freshness, trust anchor, probes) · Versions · Rules (CRUD with `If-Match`, mode switch) · Explain (side-effect-free dry run) · Agreements · Audit · Metrics.
-
-`⌘K` / `Ctrl K` opens the command palette. Light, dark and system themes.
-
-## Layout
-
-```text
-src/
-├── lib/          http (problem+json), hub and client API clients, oidc, settings store, formatters
-├── components/   ui primitives, shell (top bar, sidebar, command palette, identity), tables, editor
-└── routes/       hub/* and client/* views, auth-callback
-```
+Run `pnpm typecheck` or `pnpm build` from this directory. The API clients and OIDC flow are in [src/lib](src/lib/), shared controls are in [src/components](src/components/), and workspace views are in [src/routes](src/routes/).

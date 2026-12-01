@@ -20,18 +20,18 @@ ends up wrong in both.
 ## Decision
 
 One image, built once per git tag by
-[.github/workflows/release.yaml](../../.github/workflows/release.yaml) and
+[.github/workflows/release.yaml](https://github.com/ging/alexandria/blob/f0843c2b27b083600dd7067fb6597291989ca8ba/.github/workflows/release.yaml) and
 published to Quay for `linux/amd64` and `linux/arm64`. It is distroless and
 runs as `nonroot`; it contains the binary and nothing else — no shell, no curl,
 no configuration.
 
 Three deployment descriptions, each honest about what it is for:
 
-- [docker-compose.dev.yaml](../../docker-compose.dev.yaml) — infrastructure
+- [docker-compose.dev.yaml](https://github.com/ging/alexandria/blob/f0843c2b27b083600dd7067fb6597291989ca8ba/docker-compose.dev.yaml) — infrastructure
   only. The node runs on the host, under `task dev`.
-- [deploy/docker/](../../deploy/docker/) — the whole stack on one host, with
+- [deploy/docker/](https://github.com/ging/alexandria/tree/f0843c2b27b083600dd7067fb6597291989ca8ba/deploy/docker) — the whole stack on one host, with
   Caddy issuing from Let's Encrypt.
-- [deploy/k8s/](../../deploy/k8s/) — a Helm chart, with the database and identity provider
+- [deploy/k8s/](https://github.com/ging/alexandria/tree/f0843c2b27b083600dd7067fb6597291989ca8ba/deploy/k8s) — a Helm chart, with the database and identity provider
   behind flags that are off by default, because a real cluster usually has both
   already.
 
