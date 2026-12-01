@@ -1,0 +1,44 @@
+# code	phase	severity	raised_when	negative_case
+YAML	syntax	error	Not YAML, or anchors, aliases, tags or duplicate keys	A document with an anchor (&x)
+SCHEMA	syntax	error	The document does not validate against the normative schema (includes major version 0 and removed fields)	An OdrlProfile with an unknown root field
+TERM_DUP_ID	structure	error	A term id is repeated	Two terms with id red
+TERM_ADOPTED_COLLISION	structure	error	A term is both created and adopted, or adopted twice	A term both created and adopted
+ALIAS_COLLISION	structure	error	Two terms share the same compact alias	A created term and an adopted term with the same local name
+PREFIX_UNDECLARED	structure	error	A CURIE uses an undeclared prefix	included_in: foo:use with prefix foo undeclared
+TERM_PREFIX_REQUIRED	structure	error	Several prefixes and no `term_prefix`, or `term_prefix` not declared	Two namespaces and no profile.term_prefix
+PROFILE_ID_IS_NAMESPACE	structure	error	`profile.id` equals a declared namespace	profile.id equal to a declared namespace IRI
+SIG_OPERATOR_TYPE	structure	error|warning	Operator incompatible with the datatype or value kind (warning for `xsd:duration`)	operators [eq, lt] on an iri value kind
+SIG_OPERATOR_UNKNOWN	structure	error	Operator neither in ODRL nor in the profile	operator col:doubleOf not defined
+SIG_VALUE_KIND	structure	error|warning	Datatype not `xsd:`, or inconsistent with `value_kind`; value that is not a right operand of the profile (warning)	datatype ex:custom (not xsd:)
+ACTION_INCLUDED_IN_MISSING	structure	warning	Created action without `included_in`	Created action without included_in (warning)
+TERM_NO_REPLACEMENT	structure	warning	Deprecated or retired term without `replaced_by`	Deprecated term without replaced_by (warning)
+SLOT_DUP	structure	error	Two bindings for one slot	Two bindings for slot odrl
+MANDATORY_UNVERIFIABLE	structure	error	Mandatory binding without gates	Mandatory binding whose conformance list is empty after resolution
+VIA_CYCLE	structure	error	`via` contains the bound profile	via containing the bound profile
+LIFECYCLE_STALENESS_LT_TTL	structure	error	`max_staleness ≤ ttl`	max_staleness PT12H with ttl PT24H
+LIFECYCLE_PROPAGATION	structure	error	`propagation_window < ttl + lease_margin + 2·clock_skew`	ttl PT24H and propagation_window PT24H
+LIFECYCLE_MIN_GRACE	structure	error	`min_grace_window < propagation_window`	min_grace_window P1D with propagation_window P2D
+LIFECYCLE_GRACE_TOO_SHORT	structure	error	`grace_window < min_grace_window`	grace_window P5D with min_grace_window P7D
+LIFECYCLE_SYNC_INTERVAL	structure	error	`sync_interval > ttl / 2`	ttl PT24H and sync_interval PT13H
+LIFECYCLE_CLOCK_SKEW	structure	error	`clock_skew ≤ PT0S`	clock_skew PT0S
+LIFECYCLE_LEASE	structure	error	`lease_margin < clock_skew`	clock_skew PT10S and lease_margin PT5S
+LIFECYCLE_MAX_VERSIONS	structure	error	`max_concurrent_versions < 2`	max_concurrent_versions 1
+ADOPTED_UNKNOWN	resolution	error	Adopted term not in ODRL 2.2 nor in a bundle profile	adopted left operand odrl:access
+ADOPTED_KIND_MISMATCH	resolution	error	Adopted with a kind different from its source	odrl:read adopted as a left operand
+BINDING_UNRESOLVED	resolution	error	No profile in the bundle or no vendored copy satisfies the binding	Vendored binding without a vendored copy
+BINDING_BASE_MISMATCH	resolution	error	`internal` outside slot `odrl`; `via` on an internal binding; `via` not matching `is_profile_of`	Internal binding on slot dsp
+BINDING_VERSION_MISMATCH	resolution	error	An internal binding's `version` is not exactly the bundle profile version	Internal binding version =1.1.0 with profile 1.0.0 in the bundle
+ARTIFACT_MISSING	resolution,artifacts	error	A conformance role has no artefact, or an expected artefact was not emitted	A vendored binding requiring role shacl from a copy that has only json-schema
+PROFILE_UNBOUND	resolution	error	An `OdrlProfile` of the bundle is not bound and not adopted from by a bound profile	An OdrlProfile in a space bundle that no binding selects
+SCHEME_EMPTY	resolution	error	A signature `scheme` has no member right operand in the bundle	scheme col:Primary with no right operand in_scheme col:Primary
+VERSION_BUMP_TOO_LOW	evolution	error	The version does not increase enough for the changes	Operator removed from a signature with a MINOR bump
+NAMESPACE_CHANGED	evolution	error	The term namespace changed	Term namespace IRI changed between releases
+SPACE_ID_CHANGED	evolution	error	`space.id` differs from the previous release	space.id changed between releases
+TERM_REMOVED	evolution	error	A created term disappeared	A created term deleted in the next release
+TERM_RETIRED_WITHOUT_DEPRECATION	evolution	error	Retired without a previous release deprecating it	Term retired in a release whose predecessor had it active
+TERM_MEANING_CHANGED	evolution	error	`included_in` or `subclass_of` changed	included_in changed from odrl:use to odrl:transfer
+VENDORED_CONTENT_CHANGED	evolution	error	Same vendored version, different file digests	Vendored DSP 2025-1 with a file digest different from the previous release
+PROFILE_VERSION_CHANGED	evolution	error	A released version is compiled with other content	Profile 1.0.0 recompiled with different content
+OUTPUT_INVALID	artifacts	error	A generated artefact fails its check	Generated Turtle that does not parse
+SHACL_UNSUPPORTED_FEATURE	artifacts	error	Shapes (generated or vendored) use SHACL-SPARQL, SHACL-AF or SHACL-JS	Vendored shapes using sh:sparql
+PARITY_MISMATCH	artifacts	error	JSON Schema and SHACL disagree on a parity example	shapes.ttl that accepts an offer schema.json rejects

@@ -1,0 +1,43 @@
+---
+title: "0011. Vocabulary Hub and Profile Language 0.4"
+description: "Decisions of the 0.4 revision: semantic naming, package without lock, slots in the manifest, profile routes, DID document served by the hub, mandatory SHACL Core at the edge and two closed code catalogs."
+---
+
+# 0011. Vocabulary Hub and Profile Language 0.4
+
+**Status:** Accepted &nbsp;|&nbsp; **Date:** 2026-12-01 &nbsp;|&nbsp; Supersedes [0010](./0010-vhub-v030-decisions-and-open-questions)
+
+## Context
+
+The implementation followed specification 0.3.0, whose text was not kept in the repository, while working notes (`DECISIONS.md`, `OPEN_QUESTIONS.md`, `PROFILES_DSL.md`) were untracked. Several gaps appeared in practice: a draft prepared for one namespace and released in another published broken artefact links; SHACL shapes were generated but never executed; the lease margin could drop a version early for a client synchronising inside it; some evolution rules contradicted the principle that expanding the set of valid messages is compatible and restricting it is breaking.
+
+## Decision
+
+The authoritative texts now live in `docs/internal/spec/`:
+
+- `vocabulary-hub-0.4.md` — Hub and Edge Client;
+- `profile-language-0.4.md` — `alexandria.profiles/v1`;
+- `future-work.md` — non-blocking topics;
+- `decisions-0.4.md` — the question-by-question record of this revision.
+
+Main decisions:
+
+1. **Naming.** English text, semantically named parts, invariants identified by slugs (`sync.fresh`, `date.monotonic`), compiler phases `syntax`, `structure`, `resolution`, `evolution`, `artifacts`, role names (Hub, Edge Client, Profile Compiler). Requirement numbers stay stable.
+2. **Two documents, two closed catalogs.** Each code has one owner and one negative case; `LIFECYCLE_*` belong to the language.
+3. **Package.** No `space-lock.json`; `slots[]` inside the signed manifest; `profiles[]` required with an `odrl` slot; the profile context has role `context`.
+4. **Identity and URLs.** Stable `space.id` per namespace; base URLs on the Hub origin must point to the namespace; the Hub serves profile artefacts under `/pub/{ns}/profiles/odrl/…`; `/pub/{ns}` targets the ODRL profile context; `packages` and `blobs` are reserved slugs.
+5. **Trust.** `did:web` in production with the DID document served by the Hub; rotated keys stay published while needed; `did:key` is laboratory only.
+6. **Edge validation.** SHACL Core execution is mandatory; `proxy` and `validator` modes are both normative.
+7. **Lifecycle.** An outgoing version stays in the listing until `ends + lease_margin + clock_skew`; an initial version is in force on publication.
+8. **Language.** `extra_turtle`, right-operand aliases, `enforcement`/Cedar, unused gates and `conformance_required` are removed; `term_prefix`, `in_scheme` and content-pinned vendored copies are added; major version 0 is forbidden.
+
+## Consequences
+
+- The reference implementation changes in the compiler, the Hub, the manifest schema and the Edge Client; the plan is in `docs/internal/spec/development-plan-0.4.md`.
+- SHACL execution adds a dependency (goRDFlib) and moves JSON-LD processing to the upstream `json-gold` release.
+- Examples and fixtures move to versions ≥ 1.0.0.
+- The conformance suite becomes a language-neutral corpus with the Go runner as one implementation.
+
+## What Would Change This
+
+A deployment with many organisations per Hub (vendored profiles per namespace), a requirement for a root of trust above the Hub DID document, or a policy decision point integration (Cedar).

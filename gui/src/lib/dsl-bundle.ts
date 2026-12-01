@@ -5,7 +5,7 @@ import YAML from 'yaml'
 // LangMap maps BCP 47 language tags to localized text; "en" is required by the DSL schema.
 export type LangMap = Record<string, string>
 
-// DslSignature models the operator and operand constraints of a left_operand (§9).
+// DslSignature models the operator and operand constraints of a left_operand; scheme expands to its in_scheme members.
 export interface DslSignature {
   operators: string[]
   datatype?: string
@@ -15,18 +15,10 @@ export interface DslSignature {
   allow_reference?: boolean
 }
 
-// DslEnforcement models optional Cedar PDP enforcement metadata on a left_operand (§9.5).
-export interface DslEnforcement {
-  cedar_path: string
-  pdp_level?: string
-  eval_timing?: 'once' | 'continuous'
-}
-
-// DslAdopted models one entry under adopted.<category> (§8.4).
+// DslAdopted models one entry under adopted.<category>.
 export interface DslAdopted {
   term: string
   signature?: DslSignature
-  enforcement?: DslEnforcement
 }
 
 // DslTerm models one profile-defined term in OdrlProfile.terms (§8.5).
@@ -39,10 +31,9 @@ export interface DslTerm {
   included_in?: string
   subclass_of?: string
   signature?: DslSignature
-  enforcement?: DslEnforcement
+  in_scheme?: string[]
   status?: 'active' | 'deprecated' | 'retired'
   replaced_by?: string
-  extra_turtle?: string
 }
 
 // OdrlProfileDoc models a kind: OdrlProfile document (§8).
@@ -57,6 +48,7 @@ export interface OdrlProfileDoc {
     publisher: string
     license: string
     base_url: string
+    term_prefix?: string
   }
   namespaces: Record<string, string>
   adopted: Record<string, DslAdopted[]>
@@ -87,12 +79,12 @@ export interface DslBinding {
 // DslLifecycle models optional lifecycle overrides on SpaceProfile (§11.6).
 export interface DslLifecycle {
   propagation_window?: string
+  min_grace_window?: string
   grace_window?: string
   sync_interval?: string
   clock_skew?: string
   lease_margin?: string
   max_concurrent_versions?: number
-  conformance_required?: 'none' | 'syntactic' | 'semantic' | 'behavioral'
   freshness?: {
     ttl?: string
     max_staleness?: string
@@ -140,7 +132,7 @@ export const ORDERED_DATATYPES = new Set(['xsd:integer', 'xsd:decimal', 'xsd:dou
 // POPULAR_ODRL_ACTIONS lists frequent ODRL 2.2 actions surfaced as quick-toggle pills.
 export const POPULAR_ODRL_ACTIONS = ['odrl:aggregate', 'odrl:anonymize', 'odrl:read', 'odrl:distribute', 'odrl:derive', 'odrl:modify', 'odrl:archive', 'odrl:delete'] as const
 
-// ALL_ODRL_ACTIONS lists every ODRL 2.2 action accepted by the N3 vocabulary check.
+// ALL_ODRL_ACTIONS lists every ODRL 2.2 action accepted by the resolution-phase vocabulary check.
 export const ALL_ODRL_ACTIONS = [
   'acceptTracking', 'aggregate', 'annotate', 'anonymize', 'append', 'appendTo', 'archive', 'attribute',
   'compensate', 'concurrentUse', 'copy', 'delete', 'derive', 'digitize', 'display', 'distribute',
@@ -151,7 +143,7 @@ export const ALL_ODRL_ACTIONS = [
   'watermark', 'write', 'writeTo',
 ] as const
 
-// ALL_ODRL_LEFT_OPERANDS lists every ODRL 2.2 left operand accepted by the N3 vocabulary check.
+// ALL_ODRL_LEFT_OPERANDS lists every ODRL 2.2 left operand accepted by the resolution-phase vocabulary check.
 export const ALL_ODRL_LEFT_OPERANDS = [
   'dateTime', 'purpose', 'count', 'spatial', 'elapsedTime', 'delayPeriod', 'deliveryChannel',
   'event', 'fileFormat', 'industry', 'language', 'media', 'meteredTime', 'payAmount', 'percentage',
@@ -181,13 +173,13 @@ export const CONFORMANCE_PRESETS: DslConformance[] = [
 ]
 
 // CONFORMANCE_ROLES lists all allowed conformance artefact roles.
-export const CONFORMANCE_ROLES = ['json-schema', 'shacl', 'cedar-mapping', 'cedar-schema'] as const
+export const CONFORMANCE_ROLES = ['json-schema', 'shacl'] as const
 
 // GATES lists the validation gates recognized by the DSL schema.
-export const GATES = ['policy_intake', 'dsp_message', 'catalog_entry', 'pdp_load', 'credential_presentation'] as const
+export const GATES = ['policy_intake', 'dsp_message', 'catalog_entry'] as const
 
 // CLIENT_GATES lists the six gates accepted under lifecycle.degraded (§11.6).
-export const CLIENT_GATES = ['policy_intake', 'dsp_message', 'catalog_entry', 'agreement_admission', 'pdp_load', 'credential_presentation'] as const
+export const CLIENT_GATES = ['policy_intake', 'dsp_message', 'catalog_entry', 'agreement_admission'] as const
 
 // DEFAULT_SUBCLASS_OF maps *_subclass term kinds to their canonical ODRL superclass CURIE.
 export const DEFAULT_SUBCLASS_OF: Record<string, string> = {
@@ -265,6 +257,11 @@ export function syncBundleToVersion(bundle: DslBundle, nextVersion: string, requ
   }
 }
 
+// profileBaseURL is the hub route that serves the artefacts of an ODRL profile token of a namespace (hub.profile-base-url).
+export function profileBaseURL(base: string, slug: string, token: string): string {
+  return `${base}/pub/${slug}/profiles/odrl/${token}`
+}
+
 // defaultOdrlProfile constructs a valid starter OdrlProfile for a namespace; version inherits space.version.
 export function defaultOdrlProfile(base: string, slug: string, index = 1): OdrlProfileDoc {
   const suffix = index > 1 ? `-${index}` : ''
@@ -277,7 +274,7 @@ export function defaultOdrlProfile(base: string, slug: string, index = 1): OdrlP
       title: { en: `${slug} ODRL profile${suffix ? ` (${index})` : ''}` },
       publisher: 'Data Space Authority',
       license: 'https://creativecommons.org/licenses/by/4.0/',
-      base_url: `${base}/odrl/profile/${slug}${suffix}`,
+      base_url: profileBaseURL(base, slug, `${slug}${suffix}`),
     },
     namespaces: { [prefix]: `${base}/ns/${slug}${suffix}#` },
     adopted: {
@@ -368,17 +365,6 @@ function asSignature(v: unknown): DslSignature | undefined {
   return sig
 }
 
-// asEnforcement normalizes a raw YAML enforcement object.
-function asEnforcement(v: unknown): DslEnforcement | undefined {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
-  const r = v as Record<string, unknown>
-  if (typeof r.cedar_path !== 'string' || !r.cedar_path) return undefined
-  const out: DslEnforcement = { cedar_path: r.cedar_path }
-  if (typeof r.pdp_level === 'string' && r.pdp_level) out.pdp_level = r.pdp_level
-  if (r.eval_timing === 'once' || r.eval_timing === 'continuous') out.eval_timing = r.eval_timing
-  return out
-}
-
 // normalizeOdrl converts a raw parsed YAML document into an OdrlProfileDoc.
 function normalizeOdrl(raw: Record<string, unknown>): OdrlProfileDoc {
   const p = (raw.profile && typeof raw.profile === 'object' ? raw.profile : {}) as Record<string, unknown>
@@ -396,7 +382,7 @@ function normalizeOdrl(raw: Record<string, unknown>): OdrlProfileDoc {
         if (typeof item === 'string') return { term: item }
         if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).term === 'string') {
           const obj = item as Record<string, unknown>
-          return { term: String(obj.term), signature: asSignature(obj.signature), enforcement: asEnforcement(obj.enforcement) }
+          return { term: String(obj.term), signature: asSignature(obj.signature) }
         }
         return null
       })
@@ -414,10 +400,9 @@ function normalizeOdrl(raw: Record<string, unknown>): OdrlProfileDoc {
       included_in: typeof t.included_in === 'string' && t.included_in ? t.included_in : undefined,
       subclass_of: typeof t.subclass_of === 'string' && t.subclass_of ? t.subclass_of : undefined,
       signature: asSignature(t.signature),
-      enforcement: asEnforcement(t.enforcement),
+      in_scheme: Array.isArray(t.in_scheme) && t.in_scheme.length ? t.in_scheme.map(String) : undefined,
       status: t.status === 'deprecated' || t.status === 'retired' || t.status === 'active' ? t.status : undefined,
       replaced_by: typeof t.replaced_by === 'string' && t.replaced_by ? t.replaced_by : undefined,
-      extra_turtle: typeof t.extra_turtle === 'string' && t.extra_turtle ? t.extra_turtle : undefined,
     }))
   const rulesRaw = (raw.rules && typeof raw.rules === 'object' ? raw.rules : {}) as Record<string, unknown>
   return {
@@ -431,6 +416,7 @@ function normalizeOdrl(raw: Record<string, unknown>): OdrlProfileDoc {
       publisher: typeof p.publisher === 'string' ? p.publisher : '',
       license: typeof p.license === 'string' ? p.license : 'https://creativecommons.org/licenses/by/4.0/',
       base_url: typeof p.base_url === 'string' ? p.base_url : '',
+      term_prefix: typeof p.term_prefix === 'string' && p.term_prefix ? p.term_prefix : undefined,
     },
     namespaces,
     adopted,
@@ -549,6 +535,7 @@ function serializeOdrl(doc: OdrlProfileDoc): Record<string, unknown> {
   profile.publisher = doc.profile.publisher
   profile.license = doc.profile.license
   profile.base_url = doc.profile.base_url
+  if (doc.profile.term_prefix) profile.term_prefix = doc.profile.term_prefix
 
   const out: Record<string, unknown> = {
     dsl: 'alexandria.profiles/v1',
@@ -561,11 +548,8 @@ function serializeOdrl(doc: OdrlProfileDoc): Record<string, unknown> {
   for (const [cat, items] of Object.entries(doc.adopted)) {
     if (!items.length) continue
     adoptedOut[cat] = items.map((a) => {
-      if (!a.signature && !a.enforcement) return a.term
-      const entry: Record<string, unknown> = { term: a.term }
-      if (a.signature) entry.signature = cleanSignature(a.signature)
-      if (a.enforcement) entry.enforcement = a.enforcement
-      return entry
+      if (!a.signature) return a.term
+      return { term: a.term, signature: cleanSignature(a.signature) }
     })
   }
   if (Object.keys(adoptedOut).length) out.adopted = adoptedOut
@@ -582,8 +566,7 @@ function serializeOdrl(doc: OdrlProfileDoc): Record<string, unknown> {
       const note = cleanLangMap(t.note)
       if (note && note.en?.trim()) term.note = note
       if (t.kind === 'left_operand' && t.signature) term.signature = cleanSignature(t.signature)
-      if (t.kind === 'left_operand' && t.enforcement) term.enforcement = t.enforcement
-      if (t.extra_turtle) term.extra_turtle = t.extra_turtle
+      if (t.kind === 'right_operand' && t.in_scheme?.length) term.in_scheme = t.in_scheme
       return term
     })
   }

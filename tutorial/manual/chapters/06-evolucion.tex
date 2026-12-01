@@ -2,8 +2,8 @@
 \label{ch:evolucion}
 
 Un vocabulario publicado es un contrato. Hay políticas escritas contra él, acuerdos firmados con él y
-conectores configurados para él. El nivel N4 existe para que cambiarlo sea una decisión consciente y no un
-accidente.
+conectores configurados para él. La fase \cod{evolution} existe para que cambiarlo sea una decisión consciente y
+no un accidente.
 
 \section{Las tres reglas}
 
@@ -12,6 +12,7 @@ accidente.
   \item Una versión publicada \textbf{no cambia nunca}. Mismo número, mismo contenido.
   \item Un término \textbf{no se borra}. Pasa de activo a obsoleto y, en una versión posterior, a retirado.
   \item El número de versión tiene que \textbf{decir la verdad}: ampliar es un cambio menor, restringir es uno mayor.
+  \item Un término publicado \textbf{no cambia de significado}. Un significado nuevo necesita una IRI nueva.
 \end{enumerate}
 \end{ideaClave}
 
@@ -38,18 +39,22 @@ Valor añadido a una enumeración & MENOR \\
 Se permiten referencias donde no se permitían & MENOR \\
 Se quita la firma de un operando & MENOR \\
 Se abre una lista cerrada & MENOR \\
-Cambia \cod{included_in}, \cod{subclass_of} o \cod{extra_turtle} & MENOR \\
-Cambia la licencia o \cod{base_url} & MENOR \\
+Se añade un miembro a un esquema (\cod{in_scheme}) usado por una firma & MENOR \\
+Cambia la licencia & MENOR \\
 \midrule
 Un término obsoleto pasa a retirado & MAYOR \\
 Operador quitado de una firma & MAYOR \\
-Valor quitado de una enumeración & MAYOR \\
+Valor quitado de una enumeración, o miembro quitado de un esquema & MAYOR \\
+Cambia \cod{base_url}: se mueve la URL del contexto que citan los mensajes & MAYOR \\
 Cambia el tipo de dato o el tipo de valor de una firma & MAYOR \\
 Se prohíben referencias que se permitían & MAYOR \\
 Se añade una firma a un operando que no la tenía & MAYOR \\
 Se cierra una lista abierta & MAYOR \\
 Se deja de adoptar un término & MAYOR \\
 Cambia el tipo (\cod{kind}) de un término & MAYOR \\
+\midrule
+Cambia \cod{included_in} o \cod{subclass_of} de un término creado & error \\
+Cambia el espacio de nombres de los términos & error \\
 \bottomrule
 \end{longtable}
 
@@ -67,16 +72,28 @@ Título o descripción del espacio & PARCHE \\
 \midrule
 Operador, \cod{base_url} o cualquier parámetro de \cod{lifecycle} & MENOR \\
 \emph{Binding} no obligatorio añadido o quitado & MENOR \\
-Se baja una obligación que no era \cod{mandatory} & MENOR \\
-Cambian los gates de un \emph{binding} & MENOR \\
+Se baja una obligación, también desde \cod{mandatory} & MENOR \\
+Se sube una obligación sin llegar a \cod{mandatory} (de \cod{optional} a \cod{recommended}) & MENOR \\
+Cambian los gates de un \emph{binding} sin añadir uno a un slot obligatorio & MENOR \\
 \midrule
 \emph{Binding} obligatorio añadido o quitado & MAYOR \\
 Cambia el perfil o el origen de un slot & MAYOR \\
-Se sube una obligación, o se baja desde \cod{mandatory} & MAYOR \\
+Se sube una obligación a \cod{mandatory} & MAYOR \\
 Se añade un gate a un slot obligatorio & MAYOR \\
 Cambia la versión de un perfil vendorizado & MAYOR \\
+\midrule
+Cambia \cod{space.id} & error \\
+La misma versión vendorizada con otros bytes & error \\
 \bottomrule
 \end{longtable}
+
+\begin{bajoElCapo}[Lo que cambió en la 0.4]
+Cuatro filas se corrigieron para cumplir la regla de arriba. Bajar una obligación amplía lo aceptado (una
+violación pasa de rechazo a aviso), así que es menor; subirla solo restringe si llega a \cod{mandatory}. Cambiar
+\cod{base_url} mueve la URL del contexto, y un mensaje que cite la antigua deja de resolverse: es mayor. Y cambiar
+\cod{included_in} dejó de ser un cambio «menor de semántica» para ser un error: el significado de una IRI
+publicada no se toca.
+\end{bajoElCapo}
 
 Además, cuando el perfil interno de un slot cambia de versión, el espacio tiene que saltar \textbf{al menos lo
 mismo}. Si el perfil pasa de 1.1.0 a 2.0.0, el espacio no puede quedarse en un salto menor.
@@ -110,7 +127,8 @@ perfilado individual dejará de ser admisible. Son cuatro cambios sobre el 1.0.0
 \end{lstlisting}
 
 Un valor añadido, un término nuevo y una obsolescencia: los tres son cambios menores, y 1.0.0 a 1.1.0 es un
-salto menor. El \emph{binding} del espacio no se toca, porque \texttt{"\textasciicircum{}1.0"} ya admite el 1.1.0.
+salto menor. El \emph{binding} del espacio no se toca: no lleva versión, y enlaza la única versión del perfil que
+hay en el \emph{bundle}.
 
 \begin{lstlisting}[style=sh]
 ../../../bin/alexandriac validate -vendor vendor \
@@ -144,14 +162,14 @@ gen:DeprecatedActionShape a sh:NodeShape ;
     sh:not [ sh:in ( enr:profileConsumer ) ] ] .
 \end{lstlisting}
 
-\begin{trampaHabitual}[El aviso de obsolescencia solo existe en SHACL]
+\begin{ideaClave}[El aviso de obsolescencia llega por SHACL]
 \cod{schema.json} no distingue un término obsoleto de uno activo: la acción sigue en la enumeración y la
-política pasa sin más. El aviso vive solo en \cod{shapes.ttl}.
+política pasa sin más. El aviso vive en \cod{shapes.ttl}.
 
-Como el cliente no ejecuta SHACL, hoy \textbf{nadie recibe ese aviso}. Una comercializadora que siga usando
-\cod{profileConsumer} bajo la 1.1.0 no ve nada hasta que la 2.0.0 la rechaza. Es la consecuencia más visible de
-la parte de SHACL sin hacer, y el motivo de que el código \cod{VERDICT_SHACL_WARNING} sea inalcanzable.
-\end{trampaHabitual}
+Desde la 0.4 el cliente ejecuta las \emph{shapes}, así que una comercializadora que siga usando
+\cod{profileConsumer} bajo la 1.1.0 recibe el mensaje con el código informativo \cod{VERDICT_SHACL_WARNING}
+antes de que la 2.0.0 la rechace. En la 0.3.0 ese aviso no le llegaba a nadie (capítulo~\ref{ch:shacl}).
+\end{ideaClave}
 
 \section{La versión 2.0.0: retirar}
 
@@ -168,14 +186,10 @@ la parte de SHACL sin hacer, y el motivo de que el código \cod{VERDICT_SHACL_WA
 <   version: 1.1.0
 ---
 >   version: 2.0.0
-148c148
-<     version: "^1.0"
----
->     version: "^2.0"
 \end{lstlisting}
 
-Retirar es un cambio mayor: una política con \cod{profileConsumer} deja de ser válida. El perfil sube a 2.0.0,
-el \emph{binding} pasa a \texttt{"\textasciicircum{}2.0"} y, como el perfil ha dado un salto mayor, el espacio también.
+Retirar es un cambio mayor: una política con \cod{profileConsumer} deja de ser válida. El perfil sube a 2.0.0 y,
+como el perfil ha dado un salto mayor, el espacio también.
 
 El término retirado sigue en \cod{vocab.ttl}, con \texttt{alx:status "retired"}: su IRI no se reutiliza y quien
 encuentre una política antigua puede seguir sabiendo qué significaba. Lo que desaparece es su presencia en las
@@ -200,22 +214,28 @@ Si se intenta validar la 2.0.0 directamente contra la 1.0.0, saltándose la 1.1.
   -previous dsl/flexgrid-1.0.0.yaml dsl/flexgrid-2.0.0.yaml
 \end{lstlisting}
 \begin{lstlisting}[style=out]
-error   TERM_RETIRED_WITHOUT_DEPRECATION   flexgrid-2.0.0.yaml#1:56 /terms/2/status enr:profileConsumer must be deprecated in a previous release before it is retired
+error   evolution  TERM_RETIRED_WITHOUT_DEPRECATION   flexgrid-2.0.0.yaml#1:56 /terms/2/status enr:profileConsumer must be deprecated in a previous release before it is retired
 alexandriac: 1 errors
 \end{lstlisting}
 
-Hay dos formas correctas de llegar a la 2.0.0. La primera es publicar antes la 1.1.0, que es lo que hace este
-tutorial. La segunda, si no se quiere publicar una versión intermedia del espacio, es \textbf{incluir el perfil
-1.1.0 en el mismo \emph{bundle}} que el 2.0.0. El \emph{binding} elige el 2.0.0, el 1.1.0 no genera artefactos,
-pero su presencia demuestra que la obsolescencia existió. Así lo hace el escenario F6 del repositorio
-(\cod{conformance/f6/drafts/v2.0.0.yaml}).
+Solo hay una forma correcta de llegar a la 2.0.0: publicar antes una versión del espacio que deprecie el
+término, que es lo que hace este tutorial con la 1.1.0. La 0.3.0 admitía un atajo, meter el perfil 1.1.0 como
+documento suelto en el \emph{bundle} de la 2.0.0, y la 0.4 lo rechaza:
+
+\begin{lstlisting}[style=out]
+error   resolution PROFILE_UNBOUND   both.yaml#1:5 /profile/id profile https://flexgrid.example/odrl/profile/metering 1.1.0 is not bound by SpaceProfile; a deprecation travels in an earlier release of the space, not as an extra document
+\end{lstlisting}
+
+Una obsolescencia que nadie llegó a recibir no es una obsolescencia. El ejemplo de referencia de la
+especificación resuelve el caso marcando \cod{ex:access} como obsoleto desde su versión 1.0.0
+(\cod{conformance/f6/drafts/v1.0.0.yaml}).
 
 \subsection{Restringir con un salto menor}
 
 Se quita una región de la enumeración y se sube solo la versión menor:
 
 \begin{lstlisting}[style=out]
-error   VERSION_BUMP_TOO_LOW   bad-bump.yaml#1:6 /profile/version 1.0.0 → 1.1.0 is a MINOR bump; the changes require MAJOR: [value removed from enr:processingRegion]
+error   evolution  VERSION_BUMP_TOO_LOW   bad-bump.yaml#1:6 /profile/version 1.0.0 → 1.1.0 is a MINOR bump; the changes require MAJOR: [value removed from enr:processingRegion]
 \end{lstlisting}
 
 El mensaje dice el salto que se ha hecho, el que hacía falta y por qué. Cuando hay varios motivos, los lista
@@ -224,15 +244,26 @@ todos.
 \subsection{Borrar un término}
 
 \begin{lstlisting}[style=out]
-error   TERM_REMOVED   bad-removed.yaml#1:36 /terms term enr:profileConsumer was removed; terms are deprecated and retired, never removed
+error   evolution  TERM_REMOVED   bad-removed.yaml#1:36 /terms term enr:profileConsumer was removed; terms are deprecated and retired, never removed
 \end{lstlisting}
+
+\subsection{Cambiar el significado de un término}
+
+Se cambia \cod{included_in} de \cod{forecastDemand} de \cod{odrl:use} a \cod{odrl:derive}, con salto mayor:
+
+\begin{lstlisting}[style=out]
+error   evolution  TERM_MEANING_CHANGED   meaning.yaml#1:36 /terms/0 enr:forecastDemand changed included_in or subclass_of: a published term never changes meaning; define a new term
+\end{lstlisting}
+
+Ni siquiera un salto mayor lo permite. Una política firmada hace un año con \cod{forecastDemand} significaría otra
+cosa al leerla hoy.
 
 \subsection{Cambiar una versión ya publicada}
 
 Se corrige una errata en una definición sin cambiar el número de versión:
 
 \begin{lstlisting}[style=out]
-error   PROFILE_VERSION_CHANGED   changed.yaml#1:6 /profile/version https://flexgrid.example/odrl/profile/metering 1.0.0 is already released with other content
+error   evolution  PROFILE_VERSION_CHANGED   changed.yaml#1:6 /profile/version https://flexgrid.example/odrl/profile/metering 1.0.0 is already released with other content
 \end{lstlisting}
 
 Una errata es un cambio de PARCHE: 1.0.1.
@@ -245,14 +276,14 @@ El hub clasifica cada versión \textbf{del espacio} por su número, y la clase d
 \toprule
 \textbf{Clase} & \textbf{Cuándo} & \textbf{Efecto} \\
 \midrule
-\cod{initial} & La primera versión. & Entra en vigor tras la ventana de propagación. \\
+\cod{initial} & La primera versión. & Entra en vigor al publicarse: no hay versión anterior que restringir. \\
 \cod{compatible} & Salto menor o de parche. & Sustituye a la anterior tras la ventana de propagación. No hay convivencia porque no hace falta. \\
 \cod{breaking} & Salto mayor. & Convive con la anterior durante la ventana de gracia. \\
 \bottomrule
 \end{tabularx}
 
 \medskip
-N4 es lo que garantiza que esa clasificación sea honesta. Sin él, alguien podría retirar un término en una
+La fase \cod{evolution} es lo que garantiza que esa clasificación sea honesta. Sin él, alguien podría retirar un término en una
 versión «compatible» y dejar a los participantes sin ventana de gracia.
 
 \begin{retos}

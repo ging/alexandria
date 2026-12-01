@@ -2,7 +2,10 @@
 // Covers the loader behaviour that D-PVP-1 and REQ-CLI-010 rely on.
 package jsonld
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // ctxURL is a context URL served by the test loader.
 const ctxURL = "https://example.com/odrl/profile/colors/context.jsonld"
@@ -39,5 +42,19 @@ func TestNestedScopedContextIsAlsoChecked(t *testing.T) {
 	doc := `{"@context":"` + ctxURL + `","@id":"urn:x","https://example.com/p":{"@context":"https://nested.example/ctx","@id":"urn:y"}}`
 	if url, ok := MissingContext(func() error { _, err := Expand([]byte(doc), loader(t)); return err }()); !ok || url != "https://nested.example/ctx" {
 		t.Fatalf("nested context not caught: %s %v", url, ok)
+	}
+}
+
+func TestToNQuadsDropsRelativeIRIs(t *testing.T) {
+	nq, err := ToNQuads([]byte(`{"@id":"urn:m","@type":"ContractRequestMessage","https://example.com/p":"x"}`), NewLoader())
+	if err != nil || strings.Contains(nq, "ContractRequestMessage") || !strings.Contains(nq, `<urn:m> <https://example.com/p> "x" .`) {
+		t.Fatalf("got %q, %v", nq, err)
+	}
+}
+
+func TestToNQuadsKeepsAbsoluteTypes(t *testing.T) {
+	nq, err := ToNQuads([]byte(`{"@id":"urn:m","@type":"https://example.com/T"}`), NewLoader())
+	if err != nil || !strings.Contains(nq, "<https://example.com/T>") {
+		t.Fatalf("got %q, %v", nq, err)
 	}
 }

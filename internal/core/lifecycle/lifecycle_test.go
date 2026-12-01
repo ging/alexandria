@@ -208,15 +208,25 @@ func TestT_HUB_009_F6StatesOfFirstVersion(t *testing.T) {
 
 func TestT_HUB_009_MembershipFollowsStates(t *testing.T) {
 	rs := f6()
-	if got := versions(Members(rs, at("2026-11-01T00:00:00Z"))); len(got) != 2 {
+	if got := versions(Members(rs, at("2026-11-01T00:00:00Z"), 15*timex.Second)); len(got) != 2 {
 		t.Fatalf("IGW: got %v", got)
 	}
-	if got := versions(Members(rs, at("2026-11-05T00:00:00Z"))); len(got) != 1 || got[0] != "2.0.0" {
+	if got := versions(Members(rs, at("2026-11-05T00:00:00Z"), 15*timex.Second)); len(got) != 1 || got[0] != "2.0.0" {
 		t.Fatalf("after retirement: got %v", got)
 	}
 	rs[0].RevokedFrom = ptr(at("2026-11-12T00:00:00Z"))
-	if got := versions(Members(rs, at("2026-11-20T00:00:00Z"))); len(got) != 2 {
+	if got := versions(Members(rs, at("2026-11-20T00:00:00Z"), 15*timex.Second)); len(got) != 2 {
 		t.Fatalf("revoked versions stay listed: got %v", got)
+	}
+}
+
+func TestT_HUB_009_OutgoingVersionStaysListedDuringLease(t *testing.T) {
+	rs := f6()
+	if got := versions(Members(rs, at("2026-11-02T10:00:14Z"), 15*timex.Second)); len(got) != 2 {
+		t.Fatalf("inside lease + skew: got %v", got)
+	}
+	if got := versions(Members(rs, at("2026-11-02T10:00:15Z"), 15*timex.Second)); len(got) != 1 {
+		t.Fatalf("after lease + skew: got %v", got)
 	}
 }
 

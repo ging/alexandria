@@ -12,8 +12,11 @@ import (
 	"github.com/ging/alexandria/internal/core/timex"
 )
 
-// ReservedSlug is the slug used by /pub/_vhub (§3.2).
+// ReservedSlug is the slug used by /pub/_vhub.
 const ReservedSlug = "_vhub"
+
+// ReservedSlugs collide with fixed /pub routes and cannot name a namespace (REQ-HUB-025).
+var ReservedSlugs = map[string]bool{ReservedSlug: true, "packages": true, "blobs": true}
 
 // slugRe and vocabNameRe are the patterns of §3.2 and §3.6.
 var (
@@ -131,6 +134,7 @@ type Compiled struct {
 	Class    lifecycle.Class   `json:"class"`
 	Params   lifecycle.Params  `json:"lifecycle"`
 	Profiles []string          `json:"profiles,omitempty"`
+	Slots    []pkgv.Slot       `json:"slots,omitempty"`
 	Entries  []pkgv.File       `json:"entries"`
 	Files    map[string][]byte `json:"files"`
 	Source   []byte            `json:"source,omitempty"`

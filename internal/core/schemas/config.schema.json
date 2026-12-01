@@ -32,6 +32,14 @@
       ],
       "default": "proxy"
     },
+    "shacl": {
+      "enum": [
+        "enforce",
+        "warn",
+        "off"
+      ],
+      "default": "enforce"
+    },
     "trust": {
       "type": "object",
       "additionalProperties": false,

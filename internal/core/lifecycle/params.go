@@ -3,6 +3,7 @@
 package lifecycle
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -44,13 +45,15 @@ func Defaults() Params {
 	}
 }
 
-// ParseOver decodes a partial lifecycle object on top of base, keeping base values for absent fields.
+// ParseOver decodes a partial lifecycle object on top of base, keeping base values for absent fields; unknown fields are an error.
 func ParseOver(base Params, raw []byte) (Params, error) {
 	p := base
 	if len(raw) == 0 || string(raw) == "null" {
 		return p, nil
 	}
-	if err := json.Unmarshal(raw, &p); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
 		return Params{}, fmt.Errorf("lifecycle: %w", err)
 	}
 	if p.Degraded == nil {

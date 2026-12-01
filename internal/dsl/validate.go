@@ -1,4 +1,4 @@
-// Package dsl implements levels N2 (invariants) and N3 (references) for OdrlProfile documents, including the §9.4 operator–type table.
+// Package dsl implements the structure and resolution phases for OdrlProfile documents, including the §9.4 operator–type table.
 // Adopted ODRL terms are checked against the local vocabulary copy; other adoptions against profiles in the bundle (§12).
 package dsl
 
@@ -51,6 +51,42 @@ func (s *Signature) HasSetOperator() bool {
 	return false
 }
 
+// SchemeMembers returns the non-retired right operands created by the profile that declare in_scheme scheme, ordered by IRI.
+func (ix *Index) SchemeMembers(scheme string) []*Entry {
+	want, ok := ix.Expand(scheme)
+	if !ok {
+		return nil
+	}
+	var out []*Entry
+	for _, e := range ix.OfKind("right_operand", true) {
+		if e.Created == nil {
+			continue
+		}
+		for _, sc := range e.Created.InScheme {
+			if iri, ok := ix.Expand(sc); ok && iri == want {
+				out = append(out, e)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// Values returns the enumeration of a signature: its values, or the CURIEs of its scheme members.
+func (ix *Index) Values(s *Signature) []string {
+	if s == nil || s.Scheme == "" {
+		if s == nil {
+			return nil
+		}
+		return s.Values
+	}
+	var out []string
+	for _, e := range ix.SchemeMembers(s.Scheme) {
+		out = append(out, e.CURIE)
+	}
+	return out
+}
+
 // allCURIE reports whether every value looks like a CURIE.
 func allCURIE(vs []string) bool {
 	for _, v := range vs {
@@ -61,7 +97,7 @@ func allCURIE(vs []string) bool {
 	return true
 }
 
-// validateProfile runs N2 and N3 on one indexed profile; others resolves adoptions from sibling profiles.
+// validateProfile runs structure and resolution on one indexed profile; others resolves adoptions from sibling profiles.
 func validateProfile(ix *Index, others []*Index, fs *Findings) {
 	d := ix.Doc
 	ref := func(ptr, curie string) {
@@ -69,7 +105,7 @@ func validateProfile(ix *Index, others []*Index, fs *Findings) {
 			return
 		}
 		if _, ok := ix.Expand(curie); !ok {
-			fs.add(d, "N2", Error, CodePrefixUndeclared, ptr, "prefix of %s is not declared", curie)
+			fs.add(d, PhaseStructure, Error, CodePrefixUndeclared, ptr, "prefix of %s is not declared", curie)
 		}
 	}
 	for _, e := range ix.Entries {
@@ -78,17 +114,14 @@ func validateProfile(ix *Index, others []*Index, fs *Findings) {
 			ref(e.Ptr+"/subclass_of", t.SubclassOf)
 			ref(e.Ptr+"/replaced_by", t.ReplacedBy)
 			if t.Kind == "action" && t.IncludedIn == "" {
-				fs.add(d, "N2", Warning, CodeIncludedInMissing, e.Ptr, "action %s has no included_in", t.ID)
+				fs.add(d, PhaseStructure, Warning, CodeIncludedInMissing, e.Ptr, "action %s has no included_in", t.ID)
 			}
 			if t.State() != "active" && t.ReplacedBy == "" {
-				fs.add(d, "N2", Warning, CodeNoReplacement, e.Ptr, "%s term %s has no replaced_by", t.State(), t.ID)
+				fs.add(d, PhaseStructure, Warning, CodeNoReplacement, e.Ptr, "%s term %s has no replaced_by", t.State(), t.ID)
 			}
-			if t.ExtraTurtle != "" {
-				fs.add(d, "N2", Warning, CodeExtraTurtle, e.Ptr+"/extra_turtle", "extra_turtle is injected as is; this compiler cannot parse Turtle to check it")
+			for j, sc := range t.InScheme {
+				ref(e.Ptr+"/in_scheme/"+itoa(j), sc)
 			}
-		}
-		if e.Enforcement != nil && e.Signature == nil {
-			fs.add(d, "N2", Error, CodeEnforcementNoSig, e.Ptr, "enforcement of %s requires a signature (§10)", e.CURIE)
 		}
 		if e.Signature != nil {
 			validateSignature(ix, e, fs)
@@ -103,26 +136,30 @@ func validateProfile(ix *Index, others []*Index, fs *Findings) {
 func validateSignature(ix *Index, e *Entry, fs *Findings) {
 	d, s, ptr := ix.Doc, e.Signature, e.Ptr+"/signature"
 	if s.Datatype != "" && !strings.HasPrefix(s.Datatype, "xsd:") {
-		fs.add(d, "N2", Error, CodeSigValueKind, ptr+"/datatype", "datatype %s must be an xsd: type", s.Datatype)
+		fs.add(d, PhaseStructure, Error, CodeSigValueKind, ptr+"/datatype", "datatype %s must be an xsd: type", s.Datatype)
 	}
 	if s.Datatype != "" && s.ValueKind == "iri" {
-		fs.add(d, "N2", Error, CodeSigValueKind, ptr, "a datatype implies value_kind literal")
+		fs.add(d, PhaseStructure, Error, CodeSigValueKind, ptr, "a datatype implies value_kind literal")
 	}
 	if s.Scheme != "" {
-		fs.add(d, "N2", Warning, CodeSigScheme, ptr+"/scheme", "scheme compiles to skos:inScheme: the gate must merge vocab.ttl into the data graph, and no term field declares scheme membership")
+		if _, ok := ix.Expand(s.Scheme); !ok {
+			fs.add(d, PhaseStructure, Error, CodePrefixUndeclared, ptr+"/scheme", "prefix of %s is not declared", s.Scheme)
+		} else if len(ix.SchemeMembers(s.Scheme)) == 0 {
+			fs.add(d, PhaseResolution, Error, CodeSchemeEmpty, ptr+"/scheme", "no active right_operand of the profile declares in_scheme %s", s.Scheme)
+		}
 	}
 	for i, o := range s.Operators {
 		optr := ptr + "/operators/" + itoa(i)
 		switch {
 		case orderedOps[o] && s.Datatype == "xsd:duration":
-			fs.add(d, "N2", Warning, CodeSigOperatorType, optr, "%s on xsd:duration is only partially ordered", o)
+			fs.add(d, PhaseStructure, Warning, CodeSigOperatorType, optr, "%s on xsd:duration is only partially ordered", o)
 		case orderedOps[o] && !orderedTypes[s.Datatype]:
-			fs.add(d, "N2", Error, CodeSigOperatorType, optr, "%s requires an ordered datatype, not %q", o, s.Datatype)
+			fs.add(d, PhaseStructure, Error, CodeSigOperatorType, optr, "%s requires an ordered datatype, not %q", o, s.Datatype)
 		case iriOps[o] && s.Kind() != "iri":
-			fs.add(d, "N2", Error, CodeSigOperatorType, optr, "%s requires value_kind iri", o)
+			fs.add(d, PhaseStructure, Error, CodeSigOperatorType, optr, "%s requires value_kind iri", o)
 		case !stdOps[o]:
 			if oe, ok := ix.Lookup(o); !ok || oe.Kind != "operator" {
-				fs.add(d, "N2", Error, CodeSigOperatorUnknown, optr, "operator %s is not an ODRL operator nor an operator of the profile", o)
+				fs.add(d, PhaseStructure, Error, CodeSigOperatorUnknown, optr, "operator %s is not an ODRL operator nor an operator of the profile", o)
 			}
 		}
 	}
@@ -132,25 +169,25 @@ func validateSignature(ix *Index, e *Entry, fs *Findings) {
 	for i, v := range s.Values {
 		vptr := ptr + "/values/" + itoa(i)
 		if _, ok := ix.Expand(v); !ok {
-			fs.add(d, "N2", Error, CodePrefixUndeclared, vptr, "prefix of %s is not declared", v)
+			fs.add(d, PhaseStructure, Error, CodePrefixUndeclared, vptr, "prefix of %s is not declared", v)
 			continue
 		}
 		if ve, ok := ix.Lookup(v); !ok || ve.Kind != "right_operand" {
-			fs.add(d, "N2", Warning, CodeSigValueKind, vptr, "%s is not a right_operand of the profile", v)
+			fs.add(d, PhaseStructure, Warning, CodeSigValueKind, vptr, "%s is not a right_operand of the profile", v)
 		}
 	}
 }
 
-// checkAdopted is N3 for one adopted term.
+// checkAdopted is resolution for one adopted term.
 func checkAdopted(ix *Index, e *Entry, others []*Index, fs *Findings) {
 	d := ix.Doc
 	if strings.HasPrefix(e.CURIE, "odrl:") {
 		kind, ok := odrlVocab[localName(e.CURIE)]
 		switch {
 		case !ok:
-			fs.add(d, "N3", Error, CodeAdoptedUnknown, e.Ptr, "%s is not in the ODRL 2.2 vocabulary", e.CURIE)
+			fs.add(d, PhaseResolution, Error, CodeAdoptedUnknown, e.Ptr, "%s is not in the ODRL 2.2 vocabulary", e.CURIE)
 		case kind != e.Kind:
-			fs.add(d, "N3", Error, CodeAdoptedKindMismatch, e.Ptr, "%s is a %s in ODRL, not a %s", e.CURIE, kind, e.Kind)
+			fs.add(d, PhaseResolution, Error, CodeAdoptedKindMismatch, e.Ptr, "%s is a %s in ODRL, not a %s", e.CURIE, kind, e.Kind)
 		}
 		return
 	}
@@ -160,10 +197,10 @@ func checkAdopted(ix *Index, e *Entry, others []*Index, fs *Findings) {
 		}
 		if src, ok := o.byIRI[e.IRI]; ok && src.Created != nil {
 			if src.Kind != e.Kind {
-				fs.add(d, "N3", Error, CodeAdoptedKindMismatch, e.Ptr, "%s is a %s in %s, not a %s", e.CURIE, src.Kind, o.P.Profile.ID, e.Kind)
+				fs.add(d, PhaseResolution, Error, CodeAdoptedKindMismatch, e.Ptr, "%s is a %s in %s, not a %s", e.CURIE, src.Kind, o.P.Profile.ID, e.Kind)
 			}
 			return
 		}
 	}
-	fs.add(d, "N3", Error, CodeAdoptedUnknown, e.Ptr, "%s is not defined by ODRL nor by any profile in the bundle", e.CURIE)
+	fs.add(d, PhaseResolution, Error, CodeAdoptedUnknown, e.Ptr, "%s is not defined by ODRL nor by any profile in the bundle", e.CURIE)
 }

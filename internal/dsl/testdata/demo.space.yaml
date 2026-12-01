@@ -11,23 +11,20 @@ space:
   base_url: https://example.com/spaces/demo
 
 lifecycle:
-  grace_window: P30D            # ventana por defecto para cambios que rompen
+  grace_window: P30D            # default window for breaking releases
   freshness:
-    ttl: PT24H                  # validez de current.json
-    max_staleness: P7D          # sin renovar durante más de esto: FailClosed
-  degraded:                     # qué hace cada gate en estado Degraded
+    ttl: PT24H                  # lifetime of a signed version listing
+    max_staleness: P7D          # beyond this without renewal the client fails closed
+  degraded:                     # what each gate does while the client is Degraded
     catalog_entry: continue
     policy_intake: continue
-    pdp_load: continue
     dsp_message: continue
-    credential_presentation: reject
-  conformance_required: behavioral
+    agreement_admission: reject
 
 bindings:
   - slot: odrl
     profile: https://example.com/odrl/profile/colors
     source: internal
-    version: "^0.1"
     obligation: mandatory
     conformance:
       - role: shacl
@@ -52,12 +49,3 @@ bindings:
     conformance:
       - role: json-schema
         applies_to: dsp_message
-
-  - slot: dcp
-    profile: https://example.com/dcp/credentials
-    source: internal
-    version: "^0.3"
-    obligation: recommended
-    conformance:
-      - role: shacl
-        applies_to: credential_presentation

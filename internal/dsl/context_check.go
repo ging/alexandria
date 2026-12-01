@@ -1,4 +1,4 @@
-// Package dsl implements the N5 check of context.jsonld with json-gold: the context processes offline and every alias expands to its term IRI.
+// Package dsl implements the artifacts check of context.jsonld with json-gold: the context processes offline and every alias expands to its term IRI.
 // This is what a policy_intake gate relies on when it expands a message with the profile context (§11.5, §13.1).
 package dsl
 
@@ -20,7 +20,7 @@ func checkContext(ix *Index, ctx []byte) error {
 	want := map[string]string{}
 	var aliases []string
 	for _, e := range ix.Entries {
-		if dspDefined[e.Alias] && strings.HasPrefix(e.IRI, Reserved["odrl"]) {
+		if e.Kind == "right_operand" || (dspDefined[e.Alias] && strings.HasPrefix(e.IRI, Reserved["odrl"])) {
 			continue
 		}
 		want[e.Alias] = e.IRI

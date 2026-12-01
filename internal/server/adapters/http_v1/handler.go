@@ -335,7 +335,11 @@ func (h Handler) draftAction(w http.ResponseWriter, r *http.Request, p *domain.P
 	switch act {
 	case "validate":
 		rep, err := h.Hub.Authoring.Validate(p, ns, id)
-		body := map[string]any{"valid": rep.Valid, "class": rep.Class, "findings": rep.Findings}
+		findings := make([]map[string]any, 0, len(rep.Findings))
+		for _, f := range rep.Findings {
+			findings = append(findings, map[string]any{"code": f.Code, "severity": codes.SeverityOf(f.Code), "detail": f.Detail, "path": f.Path, "line": f.Line})
+		}
+		body := map[string]any{"valid": rep.Valid, "class": rep.Class, "findings": findings}
 		if rep.SuggestedVersion != "" {
 			body["suggested_version"] = rep.SuggestedVersion
 			body["required_bump"] = rep.RequiredBump

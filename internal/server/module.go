@@ -1,10 +1,12 @@
 // Package server wires the alexandria-server bounded context and manages its lifecycle.
-// It connects SQLite or PostgreSQL, blobs, the file signer, the DID resolver, JWT/JWKS authentication and the /v1 and /pub handlers (DP-2, DP-4, DP-5, DP-11, REQ-HUB-008).
+// It connects SQLite or PostgreSQL, blobs, the file signer, the DID resolver, JWT/JWKS authentication and the /v1 and /pub handlers (DP-2, DP-4, DP-5, DP-11, REQ-HUB-008, REQ-HUB-032, REQ-HUB-033).
 package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -127,7 +129,12 @@ func New(deps Deps) (*Module, error) {
 	}
 	mux := http.NewServeMux()
 	http_v1.Handler{Hub: hub, Tokens: tokens, Context: cfg.Context(), Base: cfg.Base, Logger: logx.Component(logger, "http.v1")}.Register(mux)
-	http_pub.Handler{Pub: hub.Publication, Problems: httpx.Problems{Context: cfg.Context(), Logger: logx.Component(logger, "http.pub")}}.Register(mux)
+	didDoc, err := publishedDIDDocument(hubDID, signer, cfg.Signing.RetainedKeys)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	http_pub.Handler{Pub: hub.Publication, Problems: httpx.Problems{Context: cfg.Context(), Logger: logx.Component(logger, "http.pub")}, DIDDocument: didDoc}.Register(mux)
 	ui := http_ui.Handler{Audience: cfg.Auth.Audience, Compiler: cfg.Compiler, HubDID: string(hubDID)}
 	if len(cfg.Auth.Issuers) > 0 {
 		ui.Issuer = cfg.Auth.Issuers[0].Iss
@@ -147,6 +154,25 @@ func New(deps Deps) (*Module, error) {
 		hub: hub, handler: wrapped, store: store, clock: deps.Clock, logger: logger, did: hubDID,
 		listen: cfg.Listen, keyTick: cfg.Defaults.Freshness.TTL / 2,
 	}, nil
+}
+
+// publishedDIDDocument builds the did:web document of the hub from the active key and the retained rotated keys; nil for other DID methods.
+func publishedDIDDocument(hubDID did.DID, signer app.KeySigner, retained []config.RetainedKey) ([]byte, error) {
+	if hubDID.Method() != "web" {
+		return nil, nil
+	}
+	keys := []did.PublicKey{{Kid: signer.VerificationMethod(), Key: signer.PublicKey()}}
+	for _, r := range retained {
+		k, err := did.DecodeMultikey(r.PublicKeyMultibase)
+		if err != nil {
+			return nil, fmt.Errorf("signing.retained_keys %s: %w", r.VerificationMethod, err)
+		}
+		if did.OfURL(r.VerificationMethod) != hubDID {
+			return nil, fmt.Errorf("signing.retained_keys %s is not a method of %s", r.VerificationMethod, hubDID)
+		}
+		keys = append(keys, did.PublicKey{Kid: r.VerificationMethod, Key: k})
+	}
+	return json.Marshal(did.NewDocument(hubDID, keys))
 }
 
 // openStore opens a PostgreSQL store when target is a postgres URI, or a SQLite database otherwise.

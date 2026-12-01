@@ -29,7 +29,7 @@ func TestCheckAllowsWithoutForwarding(t *testing.T) {
 	}
 }
 
-func TestCheckAllowsWarningWithNoticeHeader(t *testing.T) {
+func TestT_CLI_036_CheckAllowsWarningWithNoticeHeader(t *testing.T) {
 	_, c := f6(t)
 	r := check(c, "ex:access")
 	if r.Status != http.StatusOK || testkit.VerdictOf(r) != m2Header {
@@ -37,7 +37,7 @@ func TestCheckAllowsWarningWithNoticeHeader(t *testing.T) {
 	}
 }
 
-func TestCheckRejectsLikeHandle(t *testing.T) {
+func TestT_CLI_036_CheckRejectsLikeHandle(t *testing.T) {
 	s, c := f6(t)
 	at(t, s, c, "2026-11-05T12:00:00Z")
 	got, want := check(c, "ex:access"), request(c, "ex:access")
@@ -73,7 +73,7 @@ func TestCheckDoesNotCaptureRejectedAgreement(t *testing.T) {
 	}
 }
 
-func TestCheckEmitsVerdictEvents(t *testing.T) {
+func TestT_CLI_036_CheckEmitsVerdictEvents(t *testing.T) {
 	_, c := f6(t)
 	c.Events.Reset()
 	check(c, "ex:access")

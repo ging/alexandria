@@ -43,13 +43,16 @@ syncat 2026-09-20T10:00:00Z
 publish ../dsl/flexgrid-1.1.0.yaml
 \end{lstlisting}
 \begin{lstlisting}[style=out]
-draft:     ffd85632051f7891
-{"@context":"…","class":"compatible","findings":[],"valid":true}
-candidate: 85089995ebc525b7
+draft:     0c1250925924e9a0
+{"@context":"…","bump_reasons":["enr:profileConsumer deprecated","prose of enr:profileConsumer changed",
+ "value added to odrl:purpose","enr:research added"],"class":"compatible","findings":[],
+ "required_bump":"MINOR","suggested_version":"1.1.0","valid":true}
+candidate: c2294763f563ca62
 \end{lstlisting}
 
-El hub la clasifica como \cod{compatible} por su número, y N4 ha comprobado contra la fuente de la 1.0.0 que lo
-es de verdad. El \cod{diff} del candidato muestra el cambio en términos de ficheros: aparecen los seis de
+El hub la clasifica como \cod{compatible} por su número, y la fase \cod{evolution} ha comprobado contra la fuente
+de la 1.0.0 que lo es de verdad: el informe dice que los cambios exigen un salto \cod{MINOR}, sugiere la 1.1.0 y
+lista los motivos. El \cod{diff} del candidato muestra el cambio en términos de ficheros: aparecen los seis de
 \cod{profiles/odrl/metering/1.1.0/}, desaparecen los seis de \cod{1.0.0/} y cambian los cuatro del espacio y la
 fuente.
 
@@ -89,8 +92,23 @@ m3-research    HTTP/1.1 200 OK | -
 La universidad ya puede negociar. El estado sigue siendo \cod{Active}, con una sola versión: la 1.1.0 ha
 sustituido limpiamente a la 1.0.0, que pasa a \cod{Superseded}.
 
-Y \cod{m2-profiling} pasa sin ninguna señal, aunque usa un término obsoleto. Es la trampa del
-capítulo~\ref{ch:evolucion} vista en producción: el aviso existe en \cod{shapes.ttl}, y nadie lo ejecuta.
+Y \cod{m2-profiling} pasa, aunque usa un término obsoleto, pero ya no en silencio. El cliente ejecuta
+\cod{shapes.ttl}, y la \emph{shape} de obsolescencia del capítulo~\ref{ch:evolucion} deja su rastro:
+
+\begin{lstlisting}[style=sh]
+ex m2-profiling | short
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+rule=contract-request state=Active action=forward code=None
+  gate=policy_intake  class=ok        codes=['VERDICT_SHACL_WARNING'] matched=1.1.0
+     - Warning shacl http://www.w3.org/ns/odrl/2/action Deprecated term of profile metering.
+  verdict: None
+\end{lstlisting}
+
+La clasificación es \ok{} y el mensaje se reenvía sin cabecera: un aviso de SHACL es informativo y no cambia la
+acción. Pero el cliente emite un evento \cod{vhub.verdict} con \cod{VERDICT_SHACL_WARNING}, y quien opera el
+conector de la comercializadora ve, tres semanas antes de la ruptura, que su tráfico usa un término con fecha de
+retirada. En la 0.3.0 este código era inalcanzable.
 
 \section{Una versión de ruptura}
 
@@ -215,8 +233,8 @@ ex m2-profiling | short
 \begin{lstlisting}[style=out]
 rule=contract-request state=Transition action=forward-notice code=None
   gate=policy_intake  class=warning   codes=['VERDICT_NOT_IN_HEAD'] matched=1.1.0
-     - Violation json-schema /permission/0/action validation failed
-     - Info loader  POC_EVAL_UNSUPPORTED_ROLE: shacl artefact profiles/odrl/metering/2.0.0/shapes.ttl is not evaluated
+     - Violation json-schema /permission/0/action value must be one of 'aggregate', 'odrl:aggregate', 'http://www.w3.org/ns/odrl/2/aggregate', 'anonymize', 'odrl:anonymize', 'http://www.w3.org/ns/odrl/2/anonymize', … (18 allowed values)
+     - Violation shacl http://www.w3.org/ns/odrl/2/action Action not allowed by profile metering.
   verdict: warning;gate=policy_intake;code="VERDICT_NOT_IN_HEAD";rule="contract-request";version="1.1.0";sunset=@1793613600
 \end{lstlisting}
 
@@ -281,7 +299,7 @@ a1-agreement   HTTP/1.1 200 OK | VHub-Verdict: warning;gate=policy_intake;code="
   "consumer_pid": "urn:uuid:7d2a9f10-ret-neg-0007",
   "role": "consumer",
   "version": "1.1.0",
-  "manifest": "ni:///sha-256;8kvT3m-30MLD6JA7VFtn-iNDqtFe2fYvyx_uG5ImLgI",
+  "manifest": "ni:///sha-256;fWK9cYXu_r0SRmpbdjOv4FJYe1N_PEDm2OWhPIQOeFk",
   "declared_profile": "https://flexgrid.example/odrl/profile/metering",
   "recorded_at": "2026-10-10T12:00:00Z",
   "source": "dsp-ingress",
@@ -366,14 +384,14 @@ curl -sk -X POST "$R/2.0.0:revoke" -H "Authorization: Bearer $(cat steward.token
 Los dos intentos fallan, y con razón: una revocación exige justificación, y no se puede revocar la única
 versión vigente, porque el espacio se quedaría sin reglas.
 
-\noindent\begin{tabularx}{\linewidth}{@{}C{1.3cm}Y L{6.1cm}@{}}
+\noindent\begin{tabularx}{\linewidth}{@{}L{3.3cm}Y L{5.3cm}@{}}
 \toprule
 \textbf{Regla} & \textbf{Comprobación} & \textbf{Código} \\
 \midrule
-REV-1 & La versión no está ya revocada. & \cod{DATES_ALREADY_REVOKED} \\
-REV-2 & Hay justificación. & \cod{DATES_JUSTIFICATION_REQUIRED} \\
-REV-3 & \cod{revoked_from} es al menos el instante de la petición más la ventana de propagación. & \cod{DATES_REVOCATION_TOO_EARLY} \\
-REV-4 & Queda alguna versión vigente. & \cod{DATES_REVOKE_LEAVES_NO_HEAD} \\
+\cod{revoke.once} & La versión no está ya revocada. & \cod{DATES_ALREADY_REVOKED} \\
+\cod{revoke.justified} & Hay justificación. & \cod{DATES_JUSTIFICATION_REQUIRED} \\
+\cod{revoke.notice} & \cod{revoked_from} es al menos el instante de la petición más la ventana de propagación. & \cod{DATES_REVOCATION_TOO_EARLY} \\
+\cod{revoke.leaves-head} & Queda alguna versión vigente. & \cod{DATES_REVOKE_LEAVES_NO_HEAD} \\
 \bottomrule
 \end{tabularx}
 

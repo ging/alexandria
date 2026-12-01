@@ -15,13 +15,13 @@ const colorsID = "https://example.com/odrl/profile/colors"
 // colorsShapes returns shapes.ttl of the colors fixture after the given replacements.
 func colorsShapes(t *testing.T, repl ...string) string {
 	t.Helper()
-	return string(artifact(t, Compile(Options{}, colors(t, repl...)), "profiles/odrl/colors/0.1.0/shapes.ttl"))
+	return string(artifact(t, Compile(Options{}, colors(t, repl...)), "profiles/odrl/colors/1.0.0/shapes.ttl"))
 }
 
 // colorsSchema compiles schema.json of the colors fixture after the given replacements.
 func colorsSchema(t *testing.T, repl ...string) *schemas.Schema {
 	t.Helper()
-	s, err := schemas.Compile(artifact(t, Compile(Options{}, colors(t, repl...)), "profiles/odrl/colors/0.1.0/schema.json"))
+	s, err := schemas.Compile(artifact(t, Compile(Options{}, colors(t, repl...)), "profiles/odrl/colors/1.0.0/schema.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func dated(value string) string {
 
 func TestShapesRequireDeclaredProfile(t *testing.T) {
 	sh := colorsShapes(t)
-	want := "sh:qualifiedValueShape [ sh:in ( <" + colorsID + "> <" + colorsID + "/0.1.0> ) ] ;\n    sh:qualifiedMinCount 1"
+	want := "sh:qualifiedValueShape [ sh:in ( <" + colorsID + "> <" + colorsID + "/1.0.0> ) ] ;\n    sh:qualifiedMinCount 1"
 	if !strings.Contains(sh, "gen:ProfileShape a sh:NodeShape") || !strings.Contains(sh, want) {
 		t.Fatalf("shapes.ttl does not require odrl:profile:\n%s", sh)
 	}
@@ -116,23 +116,5 @@ func TestSchemaAcceptsCanonicalDSPDateStringsWithOrderedOperators(t *testing.T) 
 	badOp := `{"action":"use","constraint":[{"leftOperand":"dateTime","operator":"isA","rightOperand":"2023-12-31T06:00:00Z"}]}`
 	if s.Validate(offer(colorsID, badOp)) == nil {
 		t.Fatal("disallowed operator passed dateTime signature")
-	}
-}
-
-func TestN2MandatoryGateCoveredOnlyByShaclIsWarned(t *testing.T) {
-	r := Compile(Options{}, colors(t), space("1.0.0", "^0.1", ""))
-	expectErrors(t, r)
-	if got := strings.Join(codes(r, Warning), ","); !strings.Contains(got, CodeGateShaclOnly) {
-		t.Fatalf("warnings %q lack %s", got, CodeGateShaclOnly)
-	}
-}
-
-func TestN2GateWithSchemaAndShaclIsNotWarned(t *testing.T) {
-	sp := space("1.0.0", "^0.1", "")
-	sp.Data = []byte(strings.Replace(string(sp.Data), "applies_to: dsp_message", "applies_to: policy_intake", 1))
-	r := Compile(Options{}, colors(t), sp)
-	expectErrors(t, r)
-	if got := strings.Join(codes(r, Warning), ","); strings.Contains(got, CodeGateShaclOnly) {
-		t.Fatalf("unexpected %s in %q", CodeGateShaclOnly, got)
 	}
 }

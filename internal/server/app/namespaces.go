@@ -1,5 +1,5 @@
 // Package app implements the Namespaces use case: creation by the admin and assignment, removal and listing of stewards.
-// Slugs are validated, unique and immutable, and _vhub is reserved (REQ-SYS-010, REQ-HUB-023, REQ-HUB-024, REQ-HUB-025).
+// Slugs are validated, unique and immutable, and _vhub, packages and blobs are reserved (REQ-SYS-010, REQ-HUB-023, REQ-HUB-024, REQ-HUB-025).
 package app
 
 import (
@@ -27,13 +27,13 @@ type StewardInput struct {
 	Label string `json:"label,omitempty"`
 }
 
-// Create adds a namespace; the reserved slug _vhub reports NS_EXISTS (F5).
+// Create adds a namespace; reserved slugs (_vhub, packages, blobs) report NS_SLUG_INVALID.
 func (n *Namespaces) Create(p *domain.Principal, in NamespaceInput) (domain.Namespace, error) {
 	if err := n.d.authorize(domain.OpAdmin, p, ""); err != nil {
 		return domain.Namespace{}, err
 	}
-	if in.Slug == domain.ReservedSlug {
-		return domain.Namespace{}, codes.New(codes.NSExists, "slug %s is reserved", in.Slug)
+	if domain.ReservedSlugs[in.Slug] {
+		return domain.Namespace{}, codes.New(codes.NSSlugInvalid, "slug %s is reserved by a fixed /pub route", in.Slug)
 	}
 	if !domain.ValidSlug(in.Slug) {
 		return domain.Namespace{}, codes.New(codes.NSSlugInvalid, "slug %q does not match ^[a-z0-9][a-z0-9-]{1,62}$", in.Slug)

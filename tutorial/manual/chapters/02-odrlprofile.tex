@@ -31,12 +31,13 @@ profile:
 \cod{dsl} & sí & Siempre \cod{alexandria.profiles/v1}. \\
 \cod{kind} & sí & \cod{OdrlProfile} o \cod{SpaceProfile}. \\
 \cod{profile.id} & sí & IRI del perfil. Es lo que una política declara en su campo \cod{profile}. \\
-\cod{profile.version} & sí & SemVer completo: \cod{MAYOR.MENOR.PARCHE}. \\
+\cod{profile.version} & sí\,* & SemVer completo con mayor $\geq 1$: \cod{MAYOR.MENOR.PARCHE}, con \emph{pre-release} o \emph{build} opcionales. *Dentro de un \emph{bundle} con \cod{SpaceProfile} se puede omitir y hereda \cod{space.version}. \\
 \cod{profile.title} & sí & Mapa de idiomas. La clave \cod{en} es obligatoria en todos los mapas de idiomas. \\
 \cod{profile.description} & no & Mapa de idiomas. \\
 \cod{profile.publisher} & sí & Texto libre. \\
 \cod{profile.license} & sí & IRI de la licencia del vocabulario. \\
-\cod{profile.base_url} & sí & De aquí salen las URL de los artefactos: el contexto es \texttt{<base\_url>/\allowbreak{}context.jsonld}. \\
+\cod{profile.base_url} & sí & De aquí salen las URL de los artefactos: el contexto es \texttt{<base\_url>/\allowbreak{}context.jsonld}. Si está en el origen del hub, tiene que ser \texttt{\{hub\}/pub/\{ns\}/\allowbreak{}profiles/odrl/\{token\}} (capítulo~\ref{ch:release}). \\
+\cod{profile.term_prefix} & a veces & Prefijo de \cod{namespaces} que nombra los términos propios. Obligatorio si hay más de un prefijo. \\
 \bottomrule
 \end{tabularx}
 
@@ -53,9 +54,14 @@ namespaces:
   enr: https://flexgrid.example/ns/metering#
 \end{lstlisting}
 
-Hay que declarar al menos uno, y su IRI tiene que acabar en \texttt{\#} o en \cod{/}. Cuando hay varios, el
-\textbf{primero que aparece en el fichero} es el espacio de nombres de los términos que crea el perfil. Los demás
-solo sirven para citar términos ajenos.
+Hay que declarar al menos uno, y su IRI tiene que acabar en \texttt{\#} o en \cod{/}. Cuando hay varios,
+\cod{profile.term_prefix} dice cuál es el espacio de nombres de los términos que crea el perfil, y sin él el
+compilador falla con \cod{TERM_PREFIX_REQUIRED}. Los demás solo sirven para citar términos ajenos.
+
+\begin{bajoElCapo}[Por qué el prefijo es explícito]
+Hasta la 0.3.0 mandaba el primer prefijo escrito en el fichero. Reordenar el YAML cambiaba entonces las IRI de
+todos los términos, y con ellas su significado. En 0.4 el orden ya no importa.
+\end{bajoElCapo}
 
 Nueve prefijos están reservados y no se pueden redeclarar: \cod{odrl}, \cod{xsd}, \cod{rdf}, \cod{rdfs}, \cod{owl},
 \cod{skos}, \cod{dct}, \cod{sig} y \cod{alx}. Están siempre disponibles.
@@ -83,7 +89,7 @@ Adoptar es decir «este término ya existe y aquí se usa». Las categorías son
 \cod{left_operands}, \cod{operators}, \cod{right_operands}, \cod{party_functions} y \cod{asset_relations}.
 
 Cada entrada admite dos formas. La \textbf{corta} es el CURIE a secas, como \cod{odrl:aggregate}. La
-\textbf{larga} es un objeto con \cod{term} y, solo para operandos izquierdos, \cod{signature} y \cod{enforcement}.
+\textbf{larga} es un objeto con \cod{term} y, solo para operandos izquierdos, \cod{signature}.
 
 Lo interesante está en la forma larga. ODRL define \cod{odrl:purpose}, pero no dice qué finalidades existen. Al
 adoptarlo con una firma, el perfil lo acota: en Flexgrid una finalidad es una de tres IRI, y se compara con
@@ -174,7 +180,7 @@ puede escribir \texttt{minAggregation eq "muchos"} y nadie protesta. Con firma, 
 \cod{datatype} & Tipo XSD del operando derecho, como \cod{xsd:integer}. Implica un valor literal. \\
 \cod{value_kind} & \cod{literal} o \cod{iri}. Normalmente se deduce. \\
 \cod{values} & Enumeración cerrada de valores admitidos. \\
-\cod{scheme} & Alternativa a \cod{values}: los valores son conceptos de un esquema SKOS. Incompatible con \cod{values}, y hoy no es practicable (hallazgo H7 del capítulo~\ref{ch:shacl}). \\
+\cod{scheme} & Alternativa a \cod{values}: los valores son los operandos derechos del perfil que declaran \cod{in_scheme} con ese esquema. El compilador lo expande a la lista al compilar; sin miembros es \cod{SCHEME_EMPTY}. \\
 \cod{allow_reference} & Si es \cod{true}, admite \cod{rightOperandReference}. Por defecto es \cod{false}. \\
 \bottomrule
 \end{tabularx}
@@ -209,6 +215,9 @@ No todos los operadores casan con todos los tipos. El compilador aplica esta tab
     definition: { en: Invoicing the energy supplied to a supply point. }
   # ... demandForecast, regionES, regionEU, regionEEA
 \end{lstlisting}
+
+Un operando derecho puede declarar \cod{in_scheme}, una lista de esquemas SKOS a los que pertenece. Así una firma
+con \cod{scheme} se mantiene sola: añadir un miembro es un cambio menor y quitarlo, una ruptura.
 
 Los valores IRI de una firma deberían ser operandos derechos del propio perfil. Si un valor no lo es, el
 compilador avisa con \cod{SIG_VALUE_KIND}: la política sería válida, pero nadie habría definido qué significa.
@@ -252,17 +261,23 @@ la lista de operandos izquierdos cerrada, una restricción solo puede usar los d
 Ambas listas son cerradas por defecto. Abrir una (\cod{open}) es un cambio menor; cerrarla después es una
 ruptura.
 
-\section{El bloque \texttt{enforcement}}
+\section{Lo que el lenguaje ya no tiene}
 
-Un operando izquierdo admite además un bloque \cod{enforcement} con \cod{cedar_path}, \cod{pdp_level} y
-\cod{eval_timing}, que describe cómo lo evaluaría un motor de decisión. El lenguaje lo valida: exige que el
-operando tenga firma, y falla con \cod{ENFORCEMENT_WITHOUT_SIGNATURE} si no la tiene.
+La especificación 0.4 quitó del lenguaje lo que compilaba pero nadie usaba. Un documento que lo lleve falla con
+\cod{SCHEMA}:
 
-\begin{notaPractica}[Hoy no genera nada]
-La proyección a Cedar está desconectada (\texttt{cedarEnabled = false} en \cod{internal/dsl/cedar.go}). El bloque se
-analiza y se versiona, pero no produce \cod{cedar-mapping.json} ni \cod{cedar.schema}, y un \emph{binding} que
-pida esos roles falla con \cod{ARTIFACT_MISSING}. Por eso el perfil de Flexgrid no lo usa.
-\end{notaPractica}
+\noindent\begin{tabularx}{\linewidth}{@{}L{4.2cm}Y@{}}
+\toprule
+\textbf{Quitado} & \textbf{Por qué} \\
+\midrule
+\cod{enforcement} (\cod{cedar_path}, \cod{pdp_level}, \cod{eval_timing}) & La proyección a Cedar estaba desconectada y no producía nada. Queda como trabajo futuro. \\
+\cod{extra_turtle} & Turtle libre pegado en \cod{vocab.ttl}, sin comprobar. Abría el mundo cerrado del lenguaje. \\
+Alias de operandos derechos en \cod{context.jsonld} & Dentro de \cod{@id} un alias no se resuelve: \texttt{\{"@id": "gridBalancing"\}} es una URL relativa, no el término. \\
+Gates \cod{pdp_load} y \cod{credential_presentation} & Compilaban, pero ningún cliente los aplicaba. \\
+\cod{lifecycle.conformance_required} & Se leía y se ignoraba. \\
+Versiones \cod{0.x} & En SemVer una menor de la 0 puede romper; aquí la clase de cambio sale de la mayor. \\
+\bottomrule
+\end{tabularx}
 
 \section{Un YAML más estricto de lo habitual}
 

@@ -38,8 +38,9 @@ type Server struct {
 	Base    string `json:"base"`
 	DID     string `json:"did"`
 	Signing struct {
-		Key                string `json:"key"`
-		VerificationMethod string `json:"verification_method"`
+		Key                string        `json:"key"`
+		VerificationMethod string        `json:"verification_method"`
+		RetainedKeys       []RetainedKey `json:"retained_keys"`
 	} `json:"signing"`
 	RDF struct {
 		Context string `json:"context"`
@@ -91,6 +92,12 @@ type Server struct {
 	Timeout  timex.Duration   `json:"-"`
 }
 
+// RetainedKey is a rotated signing key kept in the DID document while versions it signed are still listed or retained (REQ-HUB-033).
+type RetainedKey struct {
+	VerificationMethod string `json:"verification_method"`
+	PublicKeyMultibase string `json:"public_key_multibase"`
+}
+
 // Endpoint models one HTTP transport address (public and internal) in the config.yaml layout.
 type Endpoint struct {
 	Protocol     string `json:"protocol"`
@@ -136,12 +143,13 @@ type NodeConfig struct {
 		JWKSRefresh    string   `json:"jwks_refresh,omitempty"`
 	} `json:"auth_config"`
 	DID struct {
-		Type                   string `json:"type,omitempty"`
-		DID                    string `json:"did,omitempty"`
-		Domain                 string `json:"domain,omitempty"`
-		SigningKey             string `json:"signing_key"`
-		VerificationMethod     string `json:"verification_method,omitempty"`
-		AllowInsecureLocalhost *bool  `json:"allow_insecure_localhost,omitempty"`
+		Type                   string        `json:"type,omitempty"`
+		DID                    string        `json:"did,omitempty"`
+		Domain                 string        `json:"domain,omitempty"`
+		SigningKey             string        `json:"signing_key"`
+		VerificationMethod     string        `json:"verification_method,omitempty"`
+		RetainedKeys           []RetainedKey `json:"retained_keys,omitempty"`
+		AllowInsecureLocalhost *bool         `json:"allow_insecure_localhost,omitempty"`
 	} `json:"did_config"`
 	Observability struct {
 		LogLevel     string `json:"log_level,omitempty"`
@@ -297,6 +305,9 @@ func convertNodeConfig(b []byte) ([]byte, error) {
 	signing := map[string]any{}
 	if nc.DID.SigningKey != "" {
 		signing["key"] = nc.DID.SigningKey
+	}
+	if len(nc.DID.RetainedKeys) > 0 {
+		signing["retained_keys"] = nc.DID.RetainedKeys
 	}
 	if nc.DID.VerificationMethod != "" {
 		signing["verification_method"] = nc.DID.VerificationMethod

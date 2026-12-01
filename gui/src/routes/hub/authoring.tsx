@@ -108,7 +108,7 @@ export function AuthoringPage() {
     <Page
       flush
       title="Authoring"
-      subtitle="Draft a release, validate it (N1–N5), freeze it as a candidate and approve it into a signed version."
+      subtitle="Draft a release, validate it (syntax, structure, resolution, evolution, artifacts), freeze it as a candidate and approve it into a signed version."
       actions={
         <Button
           variant="primary"

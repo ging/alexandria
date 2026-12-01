@@ -1,11 +1,13 @@
-// Package jsonld provides offline JSON-LD 1.1 expansion with json-gold: the loader only serves the documents it was given, never the network.
-// Shared by the compiler (N5 context check) and the client evaluator, so both expand alike (D-PVP-1, REQ-CLI-010, REQ-SYS-001).
+// Package jsonld provides offline JSON-LD 1.1 expansion and RDF conversion with json-gold: the loader only serves the documents it was given.
+// Shared by the compiler (artifacts phase) and the client evaluator, so JSON Schema, context checks and SHACL see one expansion (REQ-CLI-010, REQ-SYS-001).
 package jsonld
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/piprate/json-gold/ld"
 )
@@ -53,6 +55,63 @@ func Expand(doc []byte, l *Loader) ([]any, error) {
 	opts.DocumentLoader = l
 	opts.ProcessingMode = ld.JsonLd_1_1
 	return ld.NewJsonLdProcessor().Expand(in, opts)
+}
+
+// ToNQuads converts a JSON-LD document to N-Quads with the loader, using the same JSON-LD 1.1 expansion as Expand.
+func ToNQuads(doc []byte, l *Loader) (string, error) {
+	var in any
+	if err := json.Unmarshal(doc, &in); err != nil {
+		return "", fmt.Errorf("jsonld: %w", err)
+	}
+	opts := ld.NewJsonLdOptions("")
+	opts.DocumentLoader = l
+	opts.ProcessingMode = ld.JsonLd_1_1
+	out, err := ld.NewJsonLdProcessor().ToRDF(in, opts)
+	if err != nil {
+		return "", err
+	}
+	ds, ok := out.(*ld.RDFDataset)
+	if !ok {
+		return "", fmt.Errorf("jsonld: unexpected RDF output %T", out)
+	}
+	dropRelative(ds)
+	s, err := (&ld.NQuadRDFSerializer{}).Serialize(ds)
+	if err != nil {
+		return "", err
+	}
+	nq, _ := s.(string)
+	return nq, nil
+}
+
+// absoluteIRI matches an IRI with a scheme; anything else is relative to an unknown base.
+var absoluteIRI = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+
+// dropRelative removes quads with a relative IRI, as JSON-LD 1.1 toRdf requires; a term without a context mapping expands to one.
+func dropRelative(ds *ld.RDFDataset) {
+	for name, quads := range ds.Graphs {
+		if name != "@default" && !absoluteIRI.MatchString(name) && !strings.HasPrefix(name, "_:") {
+			delete(ds.Graphs, name)
+			continue
+		}
+		kept := quads[:0]
+		for _, q := range quads {
+			if absoluteNode(q.Subject) && absoluteNode(q.Predicate) && absoluteNode(q.Object) {
+				kept = append(kept, q)
+			}
+		}
+		ds.Graphs[name] = kept
+	}
+}
+
+// absoluteNode reports whether a node is a blank node, an absolute IRI or a literal with an absolute datatype.
+func absoluteNode(n ld.Node) bool {
+	switch v := n.(type) {
+	case ld.IRI:
+		return absoluteIRI.MatchString(v.Value)
+	case ld.Literal:
+		return v.Datatype == "" || absoluteIRI.MatchString(v.Datatype)
+	}
+	return true
 }
 
 // MissingContext returns the URL of a context the loader refused, if that is why expansion failed.

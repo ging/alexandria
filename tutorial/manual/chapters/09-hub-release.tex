@@ -32,10 +32,10 @@ curl -sk -i -X POST $HUB/v1/namespaces/flexgrid/drafts -H "Authorization: Bearer
 \begin{lstlisting}[style=out]
 HTTP/2 201
 content-type: application/ld+json
-etag: "05511c6385475d68-1"
-location: https://127.0.0.1:18443/v1/namespaces/flexgrid/drafts/05511c6385475d68
+etag: "887cbd714639d6e4-1"
+location: https://127.0.0.1:18443/v1/namespaces/flexgrid/drafts/887cbd714639d6e4
 
-{"@context":"…","id":"https://127.0.0.1:18443/v1/namespaces/flexgrid/drafts/05511c6385475d68",
+{"@context":"…","id":"https://127.0.0.1:18443/v1/namespaces/flexgrid/drafts/887cbd714639d6e4",
  "namespace":"https://127.0.0.1:18443/v1/namespaces/flexgrid","rev":1}
 \end{lstlisting}
 
@@ -46,34 +46,36 @@ y el \cod{ETag} actual. Sin ella, el hub responde \cod{428}; con una desfasada, 
 \subsection{Validar sin efectos}
 
 \begin{lstlisting}[style=sh]
-DRAFT=$HUB/v1/namespaces/flexgrid/drafts/05511c6385475d68
+DRAFT=$HUB/v1/namespaces/flexgrid/drafts/887cbd714639d6e4
 curl -sk -X POST "$DRAFT:validate" -H "Authorization: Bearer $(cat steward.token)"
 \end{lstlisting}
 \begin{lstlisting}[style=out]
 {"@context":"…","class":"initial","findings":[],"valid":true}
 \end{lstlisting}
 
-\cod{:validate} ejecuta los cinco niveles y no cambia nada. Devuelve la clase que tendría la versión y la lista
+\cod{:validate} ejecuta las cinco fases y no cambia nada. Devuelve la clase que tendría la versión y la lista
 de hallazgos. Cuando algo está mal, los hallazgos son los mismos que daría \cod{alexandriac}, con su código, su
 puntero y su línea. Por ejemplo, un borrador 2.1.0 que quita una región con un salto menor:
 
 \begin{lstlisting}[style=out]
 { "class": "",
   "findings": [
-    { "Code": "VERSION_BUMP_TOO_LOW",
-      "Detail": "draft.yaml#1: 2.0.0 → 2.1.0 is a MINOR bump; the changes require MAJOR: [operator added to enr:minAggregation value removed from enr:processingRegion]",
-      "Path": "/profile/version", "Line": 6 } ],
+    { "code": "VERSION_BUMP_TOO_LOW", "severity": "error",
+      "detail": "draft.yaml#1: 2.0.0 → 2.1.0 is a MINOR bump; the changes require MAJOR: [operator added to enr:minAggregation value removed from enr:processingRegion]",
+      "path": "/profile/version", "line": 6 } ],
+  "required_bump": "MAJOR",
+  "suggested_version": "3.0.0",
+  "bump_reasons": [ "operator added to enr:minAggregation", "value removed from enr:processingRegion" ],
   "valid": false }
 \end{lstlisting}
 
 Intentar proponerlo devuelve \cod{422} con el mismo código. Nótese que el hub conocía la versión anterior sin
 que nadie se la diera: la tomó de \cod{sources/draft.yaml} del paquete vigente.
 
-\begin{notaPractica}[Las claves de los hallazgos van en mayúscula]
-En \cod{findings}, los campos se llaman \cod{Code}, \cod{Detail}, \cod{Path} y \cod{Line}, con mayúscula
-inicial, mientras que el resto de la API usa minúsculas (\cod{code}, \cod{detail}). Es una asimetría de la
-implementación actual; un \emph{script} que lea ambos tiene que contar con ella.
-\end{notaPractica}
+Además de los hallazgos, el informe dice el salto que haría falta (\cod{required_bump}), la versión que lo
+cumple (\cod{suggested_version}) y los motivos (\cod{bump_reasons}). En la especificación 0.4 estos campos son
+normativos y tienen sus términos en el contexto JSON-LD del hub, igual que los de cada hallazgo (\cod{code},
+\cod{severity}, \cod{detail}, \cod{path}, \cod{line}).
 
 \section{El candidato}
 
@@ -84,7 +86,6 @@ curl -sk -X POST "$DRAFT:propose" -H "Authorization: Bearer $(cat steward.token)
 {
  "class": "initial",
  "diff": [
-  "added profile/slots.json",
   "added profiles/dsp/vendored/2025-1/context.jsonld",
   "added profiles/dsp/vendored/2025-1/dsp-messages.schema.json",
   "added profiles/odrl/metering/1.0.0/context.jsonld",
@@ -98,7 +99,7 @@ curl -sk -X POST "$DRAFT:propose" -H "Authorization: Bearer $(cat steward.token)
   "added space/shacl-union.ttl",
   "added space/spec.html"
  ],
- "id": "https://127.0.0.1:18443/v1/namespaces/flexgrid/candidates/5e6789e09b415f9d",
+ "id": "https://127.0.0.1:18443/v1/namespaces/flexgrid/candidates/3c201e69d0f5d52c",
  "lifecycle": {
   "freshness": { "ttl": "P1D", "max_staleness": "P7D" },
   "min_grace_window": "P7D", "grace_window": "P30D", "sync_interval": "PT6H",
@@ -134,7 +135,7 @@ Editar el borrador después no cambia el candidato. Un candidato solo sale de \c
 \section{Aprobar}
 
 \begin{lstlisting}[style=sh]
-curl -sk -X POST "$HUB/v1/namespaces/flexgrid/candidates/5e6789e09b415f9d:approve" \
+curl -sk -X POST "$HUB/v1/namespaces/flexgrid/candidates/3c201e69d0f5d52c:approve" \
   -H "Authorization: Bearer $(cat steward.token)" -d '{}'
 \end{lstlisting}
 \begin{lstlisting}[style=out]
@@ -142,13 +143,13 @@ curl -sk -X POST "$HUB/v1/namespaces/flexgrid/candidates/5e6789e09b415f9d:approv
   "@context": ["https://www.w3.org/ns/credentials/v2",
                "https://127.0.0.1:18443/pub/_vhub/v1/context.jsonld"],
   "type": ["VerifiableCredential", "VersionRecord"],
-  "issuer": "did:key:z6MkkfgqPKJK19zucGBNfLJQHUFwEA3mc9skvYsPDbkoNP8e",
+  "issuer": "did:key:z6Mkfmi7sF52CFCzNiYuwuwdzCVaRvWnydeRQhbNQDHsJK2p",
   "validFrom": "2026-09-01T10:00:00Z",
   "credentialSubject": {
     "id": "https://127.0.0.1:18443/v1/namespaces/flexgrid/versions/1.0.0",
     "namespace": "https://127.0.0.1:18443/v1/namespaces/flexgrid",
     "version": "1.0.0", "class": "initial",
-    "manifest": "ni:///sha-256;cCYTVfOvidDw_pxQY5o1DHnHmfRjcSzDDAp3xLmxw2k",
+    "manifest": "ni:///sha-256;mjvVpU84teNbEyWXeiCGjKhYSWYKQmuXCHKiglxM4ts",
     "published_at": "2026-09-01T10:00:00Z",
     "new_content_from": "2026-09-01T10:00:00Z",
     "enforced_from": "2026-09-01T10:00:00Z",
@@ -157,8 +158,8 @@ curl -sk -X POST "$HUB/v1/namespaces/flexgrid/candidates/5e6789e09b415f9d:approv
   "proof": {
     "type": "DataIntegrityProof", "cryptosuite": "eddsa-jcs-2022",
     "proofPurpose": "assertionMethod", "created": "2026-09-01T10:00:00Z",
-    "verificationMethod": "did:key:z6Mkkfgq…#z6Mkkfgq…",
-    "proofValue": "z5AkwWzBn1jYoaQJZocbagUD1fs7xWdhSLL9RiBXh6ptx39QiPy57dfeux1kJmEGeHFbnkVx1i1kdb1A63WC3VDb8"
+    "verificationMethod": "did:key:z6Mkfmi7…#z6Mkfmi7…",
+    "proofValue": "z21aYpPSipxAbCYUhU8YFeRBXC6rvXy2BkVy2ET5E6VhTVZU9fEcbn27ivQLg2zTgK9w9iMeZhy2GEfCC2JenZf15"
   }
 }
 \end{lstlisting}
@@ -197,13 +198,13 @@ curl -sk $HUB/v1/namespaces/flexgrid/versions
 \end{lstlisting}
 \begin{lstlisting}[style=out]
 { "type": ["VerifiableCredential", "VersionListing"],
-  "issuer": "did:key:z6Mkkfgq…",
+  "issuer": "did:key:z6Mkfmi7…",
   "validFrom": "2026-09-01T10:00:00Z",
   "validUntil": "2026-09-02T10:00:00Z",
   "credentialSubject": {
     "id": "https://127.0.0.1:18443/v1/namespaces/flexgrid/versions",
     "sequence": 1,
-    "versions": [ { "version": "1.0.0", "class": "initial", "manifest": "ni:///sha-256;cCYT…",
+    "versions": [ { "version": "1.0.0", "class": "initial", "manifest": "ni:///sha-256;mjvV…",
                     "new_content_from": "2026-09-01T10:00:00Z", "enforced_from": "2026-09-01T10:00:00Z",
                     "revoked_from": null, … } ] },
   "proof": { … } }
@@ -222,7 +223,21 @@ M=$(curl -sk $HUB/v1/namespaces/flexgrid/versions/1.0.0 |
 curl -sk "$HUB/pub/packages/${M#ni:///sha-256;}/manifest.json"
 \end{lstlisting}
 
-El manifiesto lista los ficheros del paquete. Resumido en una tabla:
+El manifiesto dice tres cosas. \cod{slots} da la obligación y los gates de cada \emph{binding}; es lo que el
+cliente lee para saber qué evaluar. \cod{profiles} lista las IRI de perfil que una política puede declarar; es
+obligatorio si el espacio tiene slot \cod{odrl}, y el cliente lo usa para avisar de un acuerdo que declara otro
+perfil (\cod{AGREEMENT_PROFILE_MISMATCH}). Y \cod{files} lista los ficheros del paquete:
+
+\begin{lstlisting}[style=json]
+"slots": [
+  { "slot": "dsp",  "obligation": "mandatory", "applies_to": ["dsp_message"] },
+  { "slot": "odrl", "obligation": "mandatory", "applies_to": ["policy_intake"] } ],
+"profiles": [ "https://flexgrid.example/odrl/profile/metering",
+              "https://flexgrid.example/odrl/profile/metering/1.0.0",
+              "https://w3id.org/dspace/2025/1" ],
+\end{lstlisting}
+
+Los ficheros, resumidos en una tabla:
 
 \begin{longtable}{@{}L{2.5cm}L{1.1cm}L{2.9cm}L{8.3cm}@{}}
 \toprule
@@ -231,12 +246,11 @@ El manifiesto lista los ficheros del paquete. Resumido en una tabla:
 \endhead
 \cod{json-schema} & \cod{odrl} & \cod{policy_intake} & \cod{profiles/odrl/metering/1.0.0/schema.json} \\
 \cod{shacl} & \cod{odrl} & \cod{policy_intake} & \cod{profiles/odrl/metering/1.0.0/shapes.ttl} \\
-\cod{other} & \cod{odrl} & & \cod{profiles/odrl/metering/1.0.0/context.jsonld} \newline con \cod{url}: \cod{https://flexgrid.example/odrl/profile/metering/context.jsonld} \\
+\cod{context} & \cod{odrl} & & \cod{profiles/odrl/metering/1.0.0/context.jsonld} \newline con \cod{url}: \cod{https://flexgrid.example/odrl/profile/metering/context.jsonld} \\
 \cod{other} & \cod{odrl} & & \cod{vocab.ttl}, \cod{prof.ttl}, \cod{spec.html} \\
 \cod{json-schema} & \cod{dsp} & \cod{dsp_message} & \cod{profiles/dsp/vendored/2025-1/dsp-messages.schema.json} \\
 \cod{context} & \cod{dsp} & & \cod{profiles/dsp/vendored/2025-1/context.jsonld} \newline con \cod{url}: \cod{https://w3id.org/dspace/2025/1/context.jsonld} \\
 \cod{other} & & & \cod{space/prof.ttl}, \cod{space/shacl-union.ttl}, \cod{space/spec.html} \\
-\cod{other} & & & \cod{profile/slots.json} \\
 \cod{other} & & & \cod{sources/draft.yaml} \\
 \bottomrule
 \end{longtable}
@@ -245,10 +259,10 @@ Tres observaciones:
 
 \begin{itemize}[leftmargin=*, itemsep=2pt]
   \item El manifiesto solo conoce cuatro roles: \cod{json-schema}, \cod{shacl}, \cod{context} y \cod{other}.
-        Los roles más finos del lenguaje, como \cod{vocabulary}, \cod{mapping} o \cod{prof}, se publican como
-        \cod{other}.
-  \item \cod{profile/slots.json} lleva la obligación y los gates de cada slot. Es lo que el cliente lee para
-        saber qué evaluar.
+        El contexto del perfil se publica como \cod{context}, con la \cod{url} con la que lo citan los mensajes.
+  \item Los \emph{slots} viajan dentro del manifiesto firmado. Hasta la 0.3.0 iban en un fichero aparte,
+        \cod{profile/slots.json}, cuyo resumen sí estaba firmado pero cuyo contenido no formaba parte de la
+        credencial.
   \item \cod{sources/draft.yaml} es el borrador tal cual. Es la «versión anterior» con la que el hub comparará
         el siguiente.
 \end{itemize}
@@ -262,33 +276,49 @@ curl -sk -i $HUB/pub/flexgrid/1.0.0/profiles/odrl/metering/1.0.0/schema.json
 HTTP/2 200
 cache-control: public, max-age=31536000, immutable
 content-type: application/schema+json
-etag: "fa70ada7f8c3e45426e804c1883da0a338d3e718425211ad86626d702cdc5e09"
+etag: "350e469f5cd00b44ca3963fb20f9f11a831c0b704e704d5d2b84c594c5e7edc4"
 \end{lstlisting}
 
 El \cod{ETag} es el mismo SHA-256 que aparecía en el \cod{space-lock.json} que generó \cod{alexandriac} en el
-capítulo~\ref{ch:spaceprofile}. Los bytes que compilaste en local y los que publica el hub son los mismos.
+capítulo~\ref{ch:spaceprofile}. Los bytes que compilaste en local y los que publica el hub son los mismos. El
+lock no viaja en el paquete: el manifiesto firmado ya dice lo mismo.
 
 \noindent\begin{tabularx}{\linewidth}{@{}L{6.4cm}Y@{}}
 \toprule
 \textbf{Ruta de \texttt{/\allowbreak{}pub}} & \textbf{Respuesta} \\
 \midrule
-\texttt{/\allowbreak{}pub/\allowbreak{}\{ns\}} & \cod{303} al primer fichero de rol \cod{context} de la versión cabeza. \cod{404} mientras ninguna versión esté vigente. \\
+\texttt{/\allowbreak{}pub/\allowbreak{}\{ns\}} & \cod{303} al contexto del slot \cod{odrl} de la versión cabeza (si no hay, otro contexto; si no, el manifiesto). \cod{404} mientras ninguna versión esté vigente. \\
+\texttt{/\allowbreak{}pub/\allowbreak{}\{ns\}/\allowbreak{}profiles/\allowbreak{}odrl/\allowbreak{}\{token\}/\allowbreak{}\{fichero\}} & \cod{303} al fichero del perfil en la versión vigente más alta que lo contiene. \\
+\texttt{/\allowbreak{}pub/\allowbreak{}\{ns\}/\allowbreak{}profiles/\allowbreak{}odrl/\allowbreak{}\{token\}/\allowbreak{}\{pv\}/\allowbreak{}\{fichero\}} & \cod{303} a la versión publicada más alta cuyo paquete contiene esa versión del perfil. \\
 \texttt{/\allowbreak{}pub/\allowbreak{}\{ns\}/\allowbreak{}\{versión\}/\allowbreak{}\{ruta\}} & Un fichero de un paquete. Inmutable. \\
 \texttt{/\allowbreak{}pub/\allowbreak{}\{ns\}/\allowbreak{}vocab/\allowbreak{}\{nombre\}} & \cod{303} a la última revisión. \\
 \texttt{/\allowbreak{}pub/\allowbreak{}\{ns\}/\allowbreak{}vocab/\allowbreak{}\{nombre\}/\allowbreak{}r/\allowbreak{}\{n\}} & Una revisión. Inmutable. \\
 \texttt{/\allowbreak{}pub/\allowbreak{}packages/\allowbreak{}\{resumen\}/\allowbreak{}manifest.json} & Manifiesto firmado. Inmutable. \\
 \texttt{/\allowbreak{}pub/\allowbreak{}blobs/\allowbreak{}sha256/\allowbreak{}\{hex\}} & Un blob por su resumen. Inmutable. \\
 \cod{/pub/_vhub/v1/context.jsonld} & El contexto JSON-LD del propio hub. \\
+\cod{/.well-known/did.json} & El documento DID del hub, solo con \cod{did:web}. \\
 \bottomrule
 \end{tabularx}
 
-\begin{trampaHabitual}[A dónde redirige \texttt{/\allowbreak{}pub/\allowbreak{}flexgrid}]
-Con una versión vigente, \cod{/pub/flexgrid} redirige a
-\cod{/pub/flexgrid/2.0.0/profiles/dsp/vendored/2025-1/context.jsonld}: el contexto de DSP, no el del perfil. El
-motivo es que el contexto del perfil se publica con rol \cod{other} (era \cod{mapping}), y el único fichero con
-rol \cod{context} es el vendorizado. Si esperabas el contexto de tu perfil en la URL del \emph{namespace}, no
-llega.
-\end{trampaHabitual}
+\begin{lstlisting}[style=sh]
+curl -sk -i $HUB/pub/flexgrid
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+HTTP/2 303
+cache-control: no-cache
+location: /pub/flexgrid/1.0.0/profiles/odrl/metering/1.0.0/context.jsonld
+\end{lstlisting}
+
+La URL del \emph{namespace} lleva al contexto del perfil ODRL de la versión cabeza. En la 0.3.0 llevaba al
+contexto vendorizado de DSP, porque el del perfil se publicaba con rol \cod{other}.
+
+\begin{notaPractica}[Perfiles publicados en el propio hub]
+El perfil de Flexgrid vive en \cod{flexgrid.example}, otro dominio, y el hub no comprueba sus URL. Si un perfil
+pone su \cod{base_url} en el dominio del hub, tiene que ser \texttt{\{hub\}/\allowbreak{}pub/\allowbreak{}\{ns\}/\allowbreak{}profiles/\allowbreak{}odrl/\allowbreak{}\{token\}}
+(\cod{PROFILE_BASE_URL_MISMATCH}), y entonces el contexto que citan los mensajes y el \cod{\$id} del esquema
+resuelven de verdad por las dos rutas de perfil de la tabla. Lo mismo vale para \cod{space.base_url}, que en el
+dominio del hub tiene que ser \texttt{\{hub\}/\allowbreak{}pub/\allowbreak{}\{ns\}} (\cod{SPACE_BASE_URL_MISMATCH}).
+\end{notaPractica}
 
 \section{Las fechas}
 \label{sec:fechas}
@@ -336,9 +366,9 @@ Resumido, tras publicar la 1.0.0, con el identificador, el instante, el tipo, qu
 (el \emph{principal} completo es \texttt{http://127.0.0.1:19400\#lucia}):
 
 \begin{lstlisting}[style=out]
-3  2026-09-01T09:00:00Z  draft.created       lucia   05511c6385475d68
-4  2026-09-01T10:00:00Z  candidate.proposed  lucia   5e6789e09b415f9d
-5  2026-09-01T10:00:00Z  candidate.approved  lucia   5e6789e09b415f9d
+3  2026-09-01T09:00:00Z  draft.created       lucia   887cbd714639d6e4
+4  2026-09-01T10:00:00Z  candidate.proposed  lucia   3c201e69d0f5d52c
+5  2026-09-01T10:00:00Z  candidate.approved  lucia   3c201e69d0f5d52c
 6  2026-09-01T10:00:00Z  release.published   lucia   …/versions/1.0.0
 7  2026-09-01T10:00:00Z  listing.issued      vhub    …/versions
 \end{lstlisting}

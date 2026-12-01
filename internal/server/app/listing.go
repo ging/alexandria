@@ -77,7 +77,7 @@ func (l *Listing) issue(ns string, t timex.Instant) (StoredListing, error) {
 	if ok {
 		seq = last.Sequence + 1
 	}
-	subject := lifecycle.Build(l.d.nsIRI(ns), recs, t, seq)
+	subject := lifecycle.Build(l.d.nsIRI(ns), recs, t, seq, params.LeaseMargin+params.ClockSkew)
 	until := t.Add(params.Freshness.TTL)
 	raw, err := l.keys.Sign(l.d.unsigned(vc.TypeVersionListing, t, &until, subject), t)
 	if err != nil {

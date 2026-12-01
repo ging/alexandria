@@ -52,7 +52,8 @@
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/offer"
       },
       "mode": "observe"
     },
@@ -79,7 +80,7 @@
           "dsp_message",
           "policy_intake"
         ],
-        "select": ""
+        "select": "/offer"
       },
       "mode": "enforce"
     },
@@ -144,7 +145,8 @@
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/offer"
       },
       "mode": "observe"
     },
@@ -161,7 +163,8 @@
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/offer"
       },
       "mode": "observe"
     },
@@ -178,7 +181,8 @@
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/agreement"
       },
       "mode": "observe"
     },
@@ -195,7 +199,8 @@
         "gates": [
           "dsp_message",
           "policy_intake"
-        ]
+        ],
+        "select": "/agreement"
       },
       "mode": "observe"
     },

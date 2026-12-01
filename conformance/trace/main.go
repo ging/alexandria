@@ -161,10 +161,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	oq, _ := os.ReadFile("OPEN_QUESTIONS.md")
-	if len(oq) == 0 {
-		oq, _ = os.ReadFile("docs/content/docs/adr/0010-vhub-v030-decisions-and-open-questions.mdx")
-	}
+	oq, _ := os.ReadFile("docs/internal/spec/vocabulary-hub-0.4.md")
 	var b strings.Builder
 	var problems []string
 	withTest, withModule := 0, 0

@@ -1,5 +1,5 @@
-// Package dsl implements level N4: diff of a profile or space against its previous release and the minimum SemVer bump of §14.
-// Terms are never removed; retiring requires a previous deprecation; a released version never changes content.
+// Package dsl implements the evolution phase: diff of a profile or space against its previous release and the minimum SemVer bump of §14.
+// Terms are never removed nor change meaning; retiring requires a previous deprecation; a released version never changes content.
 package dsl
 
 import (
@@ -74,15 +74,15 @@ func actualBump(prev, next string) int {
 func (c *change) report(d *Document, ptr, prev, next string, fs *Findings) {
 	got := actualBump(prev, next)
 	if got < 0 {
-		fs.add(d, "N4", Error, CodeVersionBumpTooLow, ptr, "version %s does not increase on %s", next, prev)
+		fs.add(d, PhaseEvolution, Error, CodeVersionBumpTooLow, ptr, "version %s does not increase on %s", next, prev)
 		return
 	}
 	if got < c.level {
-		fs.add(d, "N4", Error, CodeVersionBumpTooLow, ptr, "%s → %s is a %s bump; the changes require %s: %v", prev, next, bumpName[got], bumpName[c.level], c.reasons)
+		fs.add(d, PhaseEvolution, Error, CodeVersionBumpTooLow, ptr, "%s → %s is a %s bump; the changes require %s: %v", prev, next, bumpName[got], bumpName[c.level], c.reasons)
 	}
 }
 
-// diffProfiles is N4 between two releases of the same OdrlProfile.
+// diffProfiles is evolution between two releases of the same OdrlProfile.
 func diffProfiles(prev, next *Index, fs *Findings) {
 	c := profileChange(prev, next, fs)
 	c.report(next.Doc, "/profile/version", prev.P.Profile.Version, next.P.Profile.Version, fs)
@@ -91,18 +91,23 @@ func diffProfiles(prev, next *Index, fs *Findings) {
 // profileChange computes the required SemVer bump between two releases of an OdrlProfile; fs may be nil for pure bump analysis.
 func profileChange(prev, next *Index, fs *Findings) *change {
 	d, c := next.Doc, &change{}
-	if prev.TermNS != next.TermNS || prev.Prefix != next.Prefix {
+	if prev.TermNS != next.TermNS {
 		if fs != nil {
-			fs.add(d, "N4", Error, CodeNamespaceChanged, "/namespaces", "the term namespace is stable and cannot change (%s → %s)", prev.TermNS, next.TermNS)
+			fs.add(d, PhaseEvolution, Error, CodeNamespaceChanged, "/namespaces", "the term namespace is stable and cannot change (%s → %s)", prev.TermNS, next.TermNS)
 		}
+		// Every term IRI moved with the namespace, so a per-term diff would only repeat this error.
 		c.need(bumpMajor, "term namespace changed")
+		return c
 	}
 	pm, nm := prev.P.Profile, next.P.Profile
 	if !reflect.DeepEqual(pm.Title, nm.Title) || !reflect.DeepEqual(pm.Description, nm.Description) || pm.Publisher != nm.Publisher {
 		c.need(bumpPatch, "profile prose changed")
 	}
-	if pm.License != nm.License || pm.BaseURL != nm.BaseURL {
-		c.need(bumpMinor, "license or base_url changed")
+	if pm.License != nm.License {
+		c.need(bumpMinor, "license changed")
+	}
+	if pm.BaseURL != nm.BaseURL {
+		c.need(bumpMajor, "base_url changed, which moves the context URL that messages cite")
 	}
 	if prev.P.Rules.ActionsClosed() != next.P.Rules.ActionsClosed() || prev.P.Rules.LeftOperandsClosed() != next.P.Rules.LeftOperandsClosed() {
 		if (!prev.P.Rules.ActionsClosed() && next.P.Rules.ActionsClosed()) || (!prev.P.Rules.LeftOperandsClosed() && next.P.Rules.LeftOperandsClosed()) {
@@ -116,13 +121,13 @@ func profileChange(prev, next *Index, fs *Findings) *change {
 		switch {
 		case !ok && pe.Created != nil:
 			if fs != nil {
-				fs.add(d, "N4", Error, CodeTermRemoved, "/terms", "term %s was removed; terms are deprecated and retired, never removed", pe.CURIE)
+				fs.add(d, PhaseEvolution, Error, CodeTermRemoved, "/terms", "term %s was removed; terms are deprecated and retired, never removed", pe.CURIE)
 			}
 			c.need(bumpMajor, "term %s removed", pe.CURIE)
 		case !ok:
 			c.need(bumpMajor, "adoption of %s removed", pe.CURIE)
 		default:
-			diffEntry(pe, ne, c, fs, d)
+			diffEntry(prev, next, pe, ne, c, fs, d)
 		}
 	}
 	for _, ne := range next.Entries {
@@ -133,8 +138,8 @@ func profileChange(prev, next *Index, fs *Findings) *change {
 	return c
 }
 
-// diffEntry compares one term across releases.
-func diffEntry(pe, ne *Entry, c *change, fs *Findings, d *Document) {
+// diffEntry compares one term across releases; a new meaning for a published IRI is an error, not a bump.
+func diffEntry(prev, next *Index, pe, ne *Entry, c *change, fs *Findings, d *Document) {
 	if pe.Kind != ne.Kind {
 		c.need(bumpMajor, "kind of %s changed", ne.CURIE)
 	}
@@ -146,7 +151,7 @@ func diffEntry(pe, ne *Entry, c *change, fs *Findings, d *Document) {
 		c.need(bumpMajor, "%s retired", ne.CURIE)
 	case to == "retired":
 		if fs != nil {
-			fs.add(d, "N4", Error, CodeRetiredNoDeprecation, ne.Ptr+"/status", "%s must be deprecated in a previous release before it is retired", ne.CURIE)
+			fs.add(d, PhaseEvolution, Error, CodeRetiredNoDeprecation, ne.Ptr+"/status", "%s must be deprecated in a previous release before it is retired", ne.CURIE)
 		}
 		c.need(bumpMajor, "%s retired", ne.CURIE)
 	default:
@@ -156,21 +161,29 @@ func diffEntry(pe, ne *Entry, c *change, fs *Findings, d *Document) {
 		if !reflect.DeepEqual(pt.Label, nt.Label) || !reflect.DeepEqual(pt.Definition, nt.Definition) || !reflect.DeepEqual(pt.Note, nt.Note) || pt.ReplacedBy != nt.ReplacedBy {
 			c.need(bumpPatch, "prose of %s changed", ne.CURIE)
 		}
-		if pt.IncludedIn != nt.IncludedIn || pt.SubclassOf != nt.SubclassOf || pt.ExtraTurtle != nt.ExtraTurtle {
-			c.need(bumpMinor, "semantics of %s changed", ne.CURIE)
+		if expandOf(prev, pt.IncludedIn) != expandOf(next, nt.IncludedIn) || expandOf(prev, pt.SubclassOf) != expandOf(next, nt.SubclassOf) {
+			if fs != nil {
+				fs.add(d, PhaseEvolution, Error, CodeTermMeaningChanged, ne.Ptr, "%s changed included_in or subclass_of: a published term never changes meaning; define a new term", ne.CURIE)
+			}
+			c.need(bumpMajor, "meaning of %s changed", ne.CURIE)
+		}
+		if !reflect.DeepEqual(pt.InScheme, nt.InScheme) {
+			c.need(bumpMinor, "schemes of %s changed", ne.CURIE)
 		}
 	}
-	diffSignature(ne.CURIE, pe.Signature, ne.Signature, c)
-	switch pa, na := pe.Enforcement, ne.Enforcement; {
-	case pa == nil && na != nil:
-		c.need(bumpMinor, "enforcement of %s added", ne.CURIE)
-	case pa != nil && (na == nil || *pa != *na):
-		c.need(bumpMajor, "enforcement of %s changed or removed", ne.CURIE)
-	}
+	diffSignature(ne.CURIE, prev.Values(pe.Signature), next.Values(ne.Signature), pe.Signature, ne.Signature, c)
 }
 
-// diffSignature classifies a signature change: widening is MINOR, restricting is MAJOR.
-func diffSignature(name string, a, b *Signature, c *change) {
+// expandOf expands a CURIE with an index, keeping the text when it does not expand.
+func expandOf(ix *Index, curie string) string {
+	if iri, ok := ix.Expand(curie); ok {
+		return iri
+	}
+	return curie
+}
+
+// diffSignature classifies a signature change on its effective values: widening is MINOR, restricting is MAJOR.
+func diffSignature(name string, av, bv []string, a, b *Signature, c *change) {
 	switch {
 	case a == nil && b == nil:
 		return
@@ -187,13 +200,13 @@ func diffSignature(name string, a, b *Signature, c *change) {
 	} else if added > 0 {
 		c.need(bumpMinor, "operator added to %s", name)
 	}
-	added, removed = setDiff(a.Values, b.Values)
+	added, removed = setDiff(av, bv)
 	if removed > 0 {
 		c.need(bumpMajor, "value removed from %s", name)
 	} else if added > 0 {
 		c.need(bumpMinor, "value added to %s", name)
 	}
-	if a.Datatype != b.Datatype || a.Kind() != b.Kind() || a.Scheme != b.Scheme {
+	if a.Datatype != b.Datatype || a.Kind() != b.Kind() {
 		c.need(bumpMajor, "type of %s changed", name)
 	}
 	if a.AllowReference && !b.AllowReference {
@@ -229,8 +242,11 @@ func setDiff(a, b []string) (added, removed int) {
 // obligationRank orders obligations.
 var obligationRank = map[string]int{"optional": 0, "recommended": 1, "mandatory": 2}
 
-// diffSpaces is N4 between two releases of a SpaceProfile with their resolved bindings.
+// diffSpaces is evolution between two releases of a SpaceProfile with their resolved bindings.
 func diffSpaces(prev, next *Document, prevRes, nextRes []*Resolved, fs *Findings) {
+	if prev.Space.Space.ID != next.Space.Space.ID {
+		fs.add(next, PhaseEvolution, Error, CodeSpaceIDChanged, "/space/id", "space.id is fixed by the first release of the namespace (%s); it cannot become %s", prev.Space.Space.ID, next.Space.Space.ID)
+	}
 	c := spaceChange(prev, next, prevRes, nextRes, true)
 	c.report(next, "/space/version", prev.Space.Space.Version, next.Space.Space.Version, fs)
 }
@@ -258,7 +274,7 @@ func spaceChange(prev, next *Document, prevRes, nextRes []*Resolved, checkIntern
 		case p == nil:
 			c.need(bumpMinor, "binding %s added", slot)
 		case n == nil && declaredNext[slot]:
-			// Slot is still declared in next but failed N3 resolution; avoid a false "removed" finding.
+			// Slot is still declared in next but failed resolution resolution; avoid a false "removed" finding.
 			continue
 		case n == nil && p.Binding.Obligation == "mandatory":
 			c.need(bumpMajor, "mandatory binding %s removed", slot)
@@ -279,15 +295,13 @@ func diffBinding(slot string, p, n *Resolved, c *change, checkInternalVer bool) 
 		return
 	}
 	switch pr, nr := obligationRank[pb.Obligation], obligationRank[nb.Obligation]; {
-	case nr > pr:
-		c.need(bumpMajor, "obligation of %s raised", slot)
-	case nr < pr && pb.Obligation == "mandatory":
-		c.need(bumpMajor, "obligation of %s lowered from mandatory", slot)
-	case nr < pr:
-		c.need(bumpMinor, "obligation of %s lowered", slot)
+	case nr > pr && nb.Obligation == "mandatory":
+		c.need(bumpMajor, "obligation of %s raised to mandatory", slot)
+	case nr != pr:
+		c.need(bumpMinor, "obligation of %s changed from %s to %s", slot, pb.Obligation, nb.Obligation)
 	}
 	if !reflect.DeepEqual(pb.Conformance, nb.Conformance) {
-		if nb.Obligation == "mandatory" && len(nb.Conformance) > len(pb.Conformance) {
+		if nb.Obligation == "mandatory" && addsGate(pb.Conformance, nb.Conformance) {
 			c.need(bumpMajor, "gate added to mandatory slot %s", slot)
 		} else {
 			c.need(bumpMinor, "gates of %s changed", slot)
@@ -304,6 +318,20 @@ func diffBinding(slot string, p, n *Resolved, c *change, checkInternalVer bool) 
 			}
 		}
 	}
+}
+
+// addsGate reports whether next has a (role, gate) pair that prev lacks.
+func addsGate(prev, next []Conformance) bool {
+	have := map[Conformance]bool{}
+	for _, c := range prev {
+		have[c] = true
+	}
+	for _, c := range next {
+		if !have[c] {
+			return true
+		}
+	}
+	return false
 }
 
 // computeBump calculates the minimum next space version and reasons relative to the previous release.

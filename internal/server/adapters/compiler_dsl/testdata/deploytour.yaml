@@ -1,0 +1,399 @@
+# Release 1.0.0 of the deploytour space: the ETDS/DEPLOYTOUR mobility ODRL profile (internal) and DSP 2025-1 (vendored).
+# Same bundle as the console template for namespace deploytour on hub https://hub.example.com (testkit.Base).
+dsl: alexandria.profiles/v1
+kind: OdrlProfile
+
+profile:
+  id: https://hub.example.com/odrl/profile/mobility
+  version: 1.0.0
+  title: { en: "mobility ODRL profile" }
+  description: { en: "ETDS / DEPLOYTOUR ODRL 2.2 profile coupled to the mobility hub namespace." }
+  publisher: Data Space Authority
+  license: https://creativecommons.org/licenses/by/4.0/
+  base_url: https://hub.example.com/pub/deploytour/profiles/odrl/mobility
+
+namespaces:
+  ex: https://hub.example.com/ns/mobility#
+
+adopted:
+  actions:
+    - odrl:read
+    - odrl:distribute
+    - odrl:sell
+    - odrl:reproduce
+    - odrl:modify
+    - odrl:derive
+    - odrl:aggregate
+    - odrl:anonymize
+    - odrl:present
+    - odrl:attribute
+    - odrl:compensate
+    - odrl:obtainConsent
+  left_operands:
+    - term: odrl:dateTime
+      signature:
+        datatype: xsd:dateTime
+        operators: [eq, lt, lteq, gt, gteq]
+    - term: odrl:purpose
+      signature:
+        value_kind: iri
+        operators: [eq, neq, isAnyOf, isNoneOf]
+        values:
+          - ex:planning
+          - ex:market
+          - ex:biodiversity
+          - ex:sustainability
+          - ex:social
+          - ex:academic
+          - ex:flow
+          - ex:destinationManagement
+          - ex:tourismIntelligence
+    - term: odrl:spatial
+      signature:
+        datatype: xsd:string
+        operators: [eq, neq, isAnyOf, isNoneOf]
+    - term: odrl:deliveryChannel
+      signature:
+        value_kind: iri
+        operators: [eq, isAnyOf]
+        values:
+          - ex:api
+          - ex:dataStreaming
+          - ex:ftp
+          - ex:s3
+          - ex:httpDownload
+          - ex:etdsConnector
+    - term: odrl:payAmount
+      signature:
+        datatype: xsd:decimal
+        operators: [eq, lt, lteq, gt, gteq]
+    - term: odrl:percentage
+      signature:
+        datatype: xsd:decimal
+        operators: [eq, lt, lteq, gt, gteq]
+
+terms:
+  - id: access
+    kind: action
+    included_in: odrl:use
+    label: { en: "Access" }
+    definition: { en: "To access the asset under the governed policy." }
+  - id: discover
+    kind: action
+    included_in: odrl:use
+    label: { en: "Discover in Catalog" }
+    definition: { en: "View catalog descriptions, dataset metadata, or offers during discovery." }
+  - id: negotiate
+    kind: action
+    included_in: odrl:use
+    label: { en: "Negotiate Contract" }
+    definition: { en: "Initiate and conclude a DSP contract negotiation for an offer." }
+  - id: analyze
+    kind: action
+    included_in: odrl:use
+    label: { en: "Analytics" }
+    definition: { en: "Examine the data product to discover useful information and insights." }
+  - id: trainAI
+    kind: action
+    included_in: odrl:use
+    label: { en: "AI and ML Model Training" }
+    definition: { en: "Use the data product to train, fine-tune, or evaluate AI/ML models." }
+  - id: createCompetingProduct
+    kind: action
+    included_in: odrl:derive
+    label: { en: "Create Competing Commercial Product" }
+    definition: { en: "Derive a commercial product or service competing with the provider's offering." }
+  - id: publishRawData
+    kind: action
+    included_in: odrl:distribute
+    label: { en: "Publish Raw Data" }
+    definition: { en: "Publicly release unaggregated or raw source records from the data product." }
+  - id: redistributeOutsidePilot
+    kind: action
+    included_in: odrl:distribute
+    label: { en: "Redistribute Outside Approved Pilot" }
+    definition: { en: "Share or redistribute the data product outside the approved DEPLOYTOUR pilot." }
+
+  - id: participantCategory
+    kind: left_operand
+    label: { en: "Participant Category" }
+    definition: { en: "Eligible organizational category verified via DCP Verifiable Credentials." }
+    signature:
+      value_kind: iri
+      operators: [eq, isAnyOf, isNoneOf]
+      values:
+        - ex:publicSector
+        - ex:tourism
+        - ex:private
+        - ex:research
+        - ex:associationNgo
+        - ex:sme
+  - id: membership
+    kind: left_operand
+    label: { en: "Dataspace or Program Membership" }
+    definition: { en: "Verified membership identifier in the dataspace, project, or approved pilot." }
+    signature:
+      datatype: xsd:string
+      operators: [eq, isAnyOf]
+  - id: consumerJurisdiction
+    kind: left_operand
+    label: { en: "Consumer Jurisdiction" }
+    definition: { en: "Geographic restriction based on the consumer's legal origin (ISO 3166-1, NUTS, EU, EEA)." }
+    signature:
+      datatype: xsd:string
+      operators: [eq, neq, isAnyOf, isNoneOf]
+  - id: pricingModel
+    kind: left_operand
+    label: { en: "Pricing Model" }
+    definition: { en: "Commercial billing scheme attached to an odrl:compensate duty." }
+    signature:
+      value_kind: iri
+      operators: [eq]
+      values:
+        - ex:oneTime
+        - ex:subscription
+        - ex:revenueShare
+  - id: durationDays
+    kind: left_operand
+    label: { en: "Duration in Days" }
+    definition: { en: "Relative validity or billing duration expressed in whole days." }
+    signature:
+      datatype: xsd:integer
+      operators: [eq, lt, lteq, gt, gteq]
+  - id: attributionText
+    kind: left_operand
+    label: { en: "Mandatory Attribution Notice" }
+    definition: { en: "Exact source attribution notice required when fulfilling odrl:attribute." }
+    signature:
+      datatype: xsd:string
+      operators: [eq]
+  - id: licenseUri
+    kind: left_operand
+    label: { en: "License URI" }
+    definition: { en: "Standard license URI (e.g. CC-BY-4.0) governing attribution or reuse." }
+    signature:
+      datatype: xsd:anyURI
+      operators: [eq]
+  - id: outputMetricForm
+    kind: left_operand
+    label: { en: "Allowed Output Metric Form" }
+    definition: { en: "Restricts the statistical form of publicly shared outputs (e.g. percentages and indexes only)." }
+    signature:
+      value_kind: iri
+      operators: [eq, isAnyOf]
+      values:
+        - ex:percentagesAndIndexesOnly
+        - ex:aggregatedOnly
+  - id: minTemporalGranularity
+    kind: left_operand
+    label: { en: "Minimum Temporal Aggregation Granularity" }
+    definition: { en: "Minimum temporal aggregation bucket permitted for shared or published outputs." }
+    signature:
+      value_kind: iri
+      operators: [eq, isAnyOf]
+      values:
+        - ex:daily
+        - ex:weekly
+        - ex:monthly
+        - ex:quarterly
+        - ex:yearly
+  - id: minSpatialGranularity
+    kind: left_operand
+    label: { en: "Minimum Spatial Aggregation Granularity" }
+    definition: { en: "Minimum spatial aggregation level permitted for shared outputs (excluding hotel/airport/venue detail)." }
+    signature:
+      value_kind: iri
+      operators: [eq, isAnyOf]
+      values:
+        - ex:country
+        - ex:nuts1
+        - ex:nuts2
+        - ex:nuts3
+        - ex:municipality
+  - id: nonReversibleOutput
+    kind: left_operand
+    label: { en: "Non-Reversible Output Requirement" }
+    definition: { en: "Indicates that shared outputs must not allow reconstruction of raw records." }
+    signature:
+      datatype: xsd:boolean
+      operators: [eq]
+
+  - id: publicSector
+    kind: right_operand
+    label: { en: "Public Sector" }
+    definition: { en: "Tourism authorities, destination management organizations (DMOs), and governments." }
+  - id: tourism
+    kind: right_operand
+    label: { en: "Tourism Private Sector" }
+    definition: { en: "Licensed accommodation providers, hotel chains, restaurants, airlines, transport operators, and travel agencies." }
+  - id: private
+    kind: right_operand
+    label: { en: "Private Sector" }
+    definition: { en: "All types of private sector commercial companies." }
+  - id: research
+    kind: right_operand
+    label: { en: "Research" }
+    definition: { en: "Universities and technology or research centers (public or private)." }
+  - id: associationNgo
+    kind: right_operand
+    label: { en: "Association / NGO" }
+    definition: { en: "Private non-profit entities, industry associations, and non-governmental organizations." }
+  - id: sme
+    kind: right_operand
+    label: { en: "Small and Medium Enterprise (SME)" }
+    definition: { en: "Small and medium-sized enterprises according to EU Recommendation 2003/361/EC." }
+
+  - id: oneTime
+    kind: right_operand
+    label: { en: "One-Time Payment" }
+    definition: { en: "Single payment granting perpetual or agreed-term access." }
+  - id: subscription
+    kind: right_operand
+    label: { en: "Subscription" }
+    definition: { en: "Recurring fee for continuous access over defined billing intervals." }
+  - id: revenueShare
+    kind: right_operand
+    label: { en: "Revenue Sharing" }
+    definition: { en: "Commercial arrangement sharing business profits derived from the data product." }
+
+  - id: api
+    kind: right_operand
+    label: { en: "API" }
+    definition: { en: "Programmatic HTTP/REST API transfer." }
+  - id: dataStreaming
+    kind: right_operand
+    label: { en: "Data Streaming" }
+    definition: { en: "Continuous event or message stream delivery." }
+  - id: ftp
+    kind: right_operand
+    label: { en: "FTP / FTPS" }
+    definition: { en: "File transfer via FTP or secure FTPS protocol." }
+  - id: s3
+    kind: right_operand
+    label: { en: "S3 Object Storage" }
+    definition: { en: "Delivery through S3-compatible object storage buckets." }
+  - id: httpDownload
+    kind: right_operand
+    label: { en: "HTTP File Download" }
+    definition: { en: "Direct or manual file download over HTTP(S) (e.g. CSV, XLSX)." }
+  - id: etdsConnector
+    kind: right_operand
+    label: { en: "ETDS Intermediary Connector" }
+    definition: { en: "Data transfer mediated through an authorized ETDS intermediary partner connector." }
+
+  - id: planning
+    kind: right_operand
+    label: { en: "Planning" }
+    definition: { en: "Tourism planning, transport scheduling, and infrastructure planning." }
+  - id: market
+    kind: right_operand
+    label: { en: "Market Analysis" }
+    definition: { en: "Market analysis, demand trends, and commercial benchmarking." }
+  - id: biodiversity
+    kind: right_operand
+    label: { en: "Biodiversity Monitoring" }
+    definition: { en: "Environmental and biodiversity impact monitoring." }
+  - id: sustainability
+    kind: right_operand
+    label: { en: "Sustainability Reporting" }
+    definition: { en: "Sustainability indicators, ESG metrics, and environmental reporting." }
+  - id: social
+    kind: right_operand
+    label: { en: "Social Impact" }
+    definition: { en: "Analysis of social and community impact of tourism activity." }
+  - id: academic
+    kind: right_operand
+    label: { en: "Academic Research" }
+    definition: { en: "Non-commercial scientific and academic research." }
+  - id: flow
+    kind: right_operand
+    label: { en: "Flow Optimisation" }
+    definition: { en: "Optimization of visitor, crowd, and mobility flows." }
+  - id: destinationManagement
+    kind: right_operand
+    label: { en: "Destination Management" }
+    definition: { en: "Decision-making for managing and optimizing tourism destinations." }
+  - id: tourismIntelligence
+    kind: right_operand
+    label: { en: "Tourism Intelligence" }
+    definition: { en: "Cross-source tourism intelligence dashboards, forecasting, and KPIs." }
+
+  - id: percentagesAndIndexesOnly
+    kind: right_operand
+    label: { en: "Percentages and Indexes Only" }
+    definition: { en: "Shared outputs may only contain relative percentages or normalized indexes, never absolute counts." }
+  - id: aggregatedOnly
+    kind: right_operand
+    label: { en: "Aggregated Values Only" }
+    definition: { en: "Shared outputs must be aggregated and must not expose individual source records." }
+  - id: daily
+    kind: right_operand
+    label: { en: "Daily Granularity" }
+    definition: { en: "Minimum aggregation window of one calendar day." }
+  - id: weekly
+    kind: right_operand
+    label: { en: "Weekly Granularity" }
+    definition: { en: "Minimum aggregation window of one calendar week." }
+  - id: monthly
+    kind: right_operand
+    label: { en: "Monthly Granularity" }
+    definition: { en: "Minimum aggregation window of one calendar month." }
+  - id: quarterly
+    kind: right_operand
+    label: { en: "Quarterly Granularity" }
+    definition: { en: "Minimum aggregation window of one calendar quarter." }
+  - id: yearly
+    kind: right_operand
+    label: { en: "Yearly Granularity" }
+    definition: { en: "Minimum aggregation window of one calendar year." }
+  - id: country
+    kind: right_operand
+    label: { en: "Country Level" }
+    definition: { en: "Aggregation at country level (NUTS 0); excludes airport, hotel, or venue detail." }
+  - id: nuts1
+    kind: right_operand
+    label: { en: "NUTS 1 Level" }
+    definition: { en: "Aggregation at major socio-economic region level (NUTS 1)." }
+  - id: nuts2
+    kind: right_operand
+    label: { en: "NUTS 2 Level" }
+    definition: { en: "Aggregation at basic regional level (NUTS 2)." }
+  - id: nuts3
+    kind: right_operand
+    label: { en: "NUTS 3 Level" }
+    definition: { en: "Aggregation at small regional/provincial level (NUTS 3)." }
+  - id: municipality
+    kind: right_operand
+    label: { en: "Municipality / LAU Level" }
+    definition: { en: "Aggregation at Local Administrative Unit (municipality) level." }
+
+rules:
+  actions: closed
+  left_operands: closed
+---
+dsl: alexandria.profiles/v1
+kind: SpaceProfile
+
+space:
+  id: https://hub.example.com/spaces/mobility
+  version: 1.0.0
+  title: { en: "mobility data space" }
+  operator: https://hub.example.com/party/authority
+  base_url: https://hub.example.com/pub/deploytour
+
+bindings:
+  - slot: odrl
+    profile: https://hub.example.com/odrl/profile/mobility
+    source: internal
+    version: "=1.0.0"
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: policy_intake }
+      - { role: shacl, applies_to: policy_intake }
+  - slot: dsp
+    profile: https://w3id.org/dspace/2025/1
+    source: vendored
+    version: "=2025-1"
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: dsp_message }

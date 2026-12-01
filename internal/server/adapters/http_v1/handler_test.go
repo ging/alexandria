@@ -160,28 +160,26 @@ func TestT_HUB_029_ResponsesExpandAsJSONLD(t *testing.T) {
 	}
 }
 
-// withoutIssSub removes the two A.5 terms that redefine protected VC 2.0 terms (OPEN_QUESTIONS, G9).
-func withoutIssSub(t *testing.T) []byte {
-	t.Helper()
-	var doc map[string]map[string]any
-	_ = json.Unmarshal(schemas.Context(), &doc)
-	delete(doc["@context"], "iss")
-	delete(doc["@context"], "sub")
-	b, _ := json.Marshal(doc)
-	return b
-}
-
-func TestT_HUB_029_CredentialsConflictOnlyOnIssAndSub(t *testing.T) {
+func TestT_HUB_029_CredentialsExpandWithTheContext(t *testing.T) {
 	h := hub(t)
 	publish(t, h, testkit.DraftV1)
 	for _, p := range []string{"/v1/namespaces/demo/versions", "/v1/namespaces/demo/versions/1.0.0"} {
 		_, _, b := h.Do(t, "GET", p, "", nil, nil)
-		if _, err := jsonld.Expand(b, loader(t, schemas.Context())); err == nil || !strings.Contains(err.Error(), "protected term") {
-			t.Errorf("%s: expected the A.5/VC 2.0 protected-term conflict, got %v", p, err)
+		if _, err := jsonld.Expand(b, loader(t, schemas.Context())); err != nil {
+			t.Errorf("%s does not expand with VC 2.0 and the context: %v", p, err)
 		}
-		if _, err := jsonld.Expand(b, loader(t, withoutIssSub(t))); err != nil {
-			t.Errorf("%s does not expand without iss/sub: %v", p, err)
-		}
+	}
+}
+
+func TestT_HUB_029_StewardScopesIssAndSub(t *testing.T) {
+	h := hub(t)
+	_, _, b := h.Do(t, "GET", "/v1/namespaces/demo/stewards", h.AnaTok, nil, nil)
+	out, err := jsonld.Expand(b, loader(t, schemas.Context()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(out); !strings.Contains(string(raw), "https://w3id.org/alexandria-vhub/v1#issuer") {
+		t.Fatalf("steward iss does not expand: %s", raw)
 	}
 }
 
