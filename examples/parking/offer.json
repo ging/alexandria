@@ -1,0 +1,16 @@
+{
+  "@type": "Offer",
+  "@id": "urn:uuid:5b1e8c1a-2f0d-4a51-9d3e-0c7b6a4f2e19",
+  "profile": "https://parking.example/odrl/profile/parking",
+  "target": "https://parking.example/datasets/occupancy",
+  "permission": [
+    {
+      "action": "publishOccupancy",
+      "constraint": [
+        { "leftOperand": "zone", "operator": "isAnyOf", "rightOperand": [{ "@id": "pk:centro" }, { "@id": "pk:ensanche" }] },
+        { "leftOperand": "aggregationMinutes", "operator": "gteq", "rightOperand": 15 },
+        { "leftOperand": "purpose", "operator": "eq", "rightOperand": { "@id": "pk:navigation" } }
+      ]
+    }
+  ]
+}

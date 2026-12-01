@@ -1,0 +1,112 @@
+dsl: alexandria.profiles/v1
+kind: OdrlProfile
+profile:
+  id: https://parking.example/odrl/profile/parking
+  version: 1.0.0
+  title:
+    en: City Parking Policy Profile
+    es: Perfil de políticas de aparcamiento urbano
+  description:
+    en: Terms for sharing on-street parking occupancy between the city and mobility apps.
+  publisher: City Parking Office
+  license: https://creativecommons.org/licenses/by/4.0/
+  base_url: https://parking.example/odrl/profile/parking
+namespaces:
+  pk: https://parking.example/ns/
+adopted:
+  actions:
+    - odrl:read
+    - odrl:aggregate
+  left_operands:
+    - term: odrl:dateTime
+      signature:
+        datatype: xsd:dateTime
+        operators: [lt, lteq, gt, gteq]
+    - term: odrl:purpose
+      signature:
+        value_kind: iri
+        values: [pk:navigation, pk:urbanPlanning]
+        operators: [eq, isAnyOf]
+terms:
+  - id: publishOccupancy
+    kind: action
+    included_in: odrl:distribute
+    label: { en: Publish occupancy }
+    definition: { en: Show live occupancy of parking zones to end users of an app. }
+  - id: zone
+    kind: left_operand
+    label: { en: Parking zone }
+    definition: { en: Area of the city the data refers to. }
+    signature:
+      value_kind: iri
+      scheme: pk:zones
+      operators: [eq, isAnyOf, isNoneOf]
+  - id: aggregationMinutes
+    kind: left_operand
+    label: { en: Aggregation window }
+    definition:
+      en: Minimum time window, in minutes, over which occupancy is averaged.
+    note: { en: Larger windows make it harder to follow individual vehicles. }
+    signature:
+      datatype: xsd:integer
+      operators: [gteq, gt]
+  - id: centro
+    kind: right_operand
+    label: { en: City centre }
+    definition: { en: The regulated parking area inside the ring road. }
+    in_scheme: [pk:zones]
+  - id: ensanche
+    kind: right_operand
+    label: { en: Ensanche }
+    definition: { en: The regulated parking area of the Ensanche district. }
+    in_scheme: [pk:zones]
+  - id: navigation
+    kind: right_operand
+    label: { en: Navigation }
+    definition: { en: Guiding a driver to a free parking space. }
+  - id: urbanPlanning
+    kind: right_operand
+    label: { en: Urban planning }
+    definition: { en: Studying parking demand to plan the city. }
+rules:
+  actions: closed
+  left_operands: closed
+---
+dsl: alexandria.profiles/v1
+kind: SpaceProfile
+space:
+  id: https://parking.example/spaces/parking
+  version: 1.0.0
+  title: { en: City Parking Data Space }
+  description: { en: Parking occupancy shared by the city with navigation and planning apps. }
+  operator: https://parking.example/party/city
+  base_url: https://parking.example/spaces/parking
+lifecycle:
+  freshness:
+    ttl: PT24H
+    max_staleness: P7D
+  propagation_window: P2D
+  min_grace_window: P7D
+  grace_window: P60D
+  sync_interval: PT6H
+  clock_skew: PT5S
+  lease_margin: PT10S
+  max_concurrent_versions: 3
+  degraded:
+    policy_intake: reject
+    dsp_message: continue
+bindings:
+  - slot: odrl
+    profile: https://parking.example/odrl/profile/parking
+    source: internal
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: policy_intake }
+      - { role: shacl, applies_to: policy_intake }
+  - slot: dsp
+    profile: https://w3id.org/dspace/2025/1
+    source: vendored
+    version: "=2025-1"
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: dsp_message }

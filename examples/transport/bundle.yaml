@@ -1,0 +1,63 @@
+dsl: alexandria.profiles/v1
+kind: OdrlProfile
+profile:
+  id: https://transport.example/odrl/profile/core
+  title: { en: Regional Transport Core Terms }
+  publisher: Regional Transport Consortium
+  license: https://creativecommons.org/licenses/by/4.0/
+  base_url: https://transport.example/odrl/profile/core
+namespaces:
+  core: https://transport.example/ns/core/
+terms:
+  - id: carrier
+    kind: left_operand
+    label: { en: Carrier }
+    definition: { en: The company that runs the service the data describes. }
+    signature:
+      datatype: xsd:string
+      operators: [eq, isAnyOf]
+---
+dsl: alexandria.profiles/v1
+kind: OdrlProfile
+profile:
+  id: https://transport.example/odrl/profile/bus
+  title: { en: Bus Data Policy Profile }
+  publisher: Regional Transport Consortium
+  license: https://creativecommons.org/licenses/by/4.0/
+  base_url: https://transport.example/odrl/profile/bus
+  term_prefix: bus
+namespaces:
+  bus: https://transport.example/ns/bus/
+  core: https://transport.example/ns/core/
+adopted:
+  actions:
+    - odrl:read
+  left_operands:
+    - term: core:carrier
+terms:
+  - id: line
+    kind: left_operand
+    label: { en: Bus line }
+    definition: { en: Identifier of the bus line as printed on the vehicle. }
+    signature:
+      datatype: xsd:string
+      operators: [eq, isAnyOf]
+rules:
+  actions: closed
+---
+dsl: alexandria.profiles/v1
+kind: SpaceProfile
+space:
+  id: https://transport.example/spaces/regional
+  version: 1.0.0
+  title: { en: Regional Transport Data Space }
+  operator: https://transport.example/party/consortium
+  base_url: https://transport.example/spaces/regional
+bindings:
+  - slot: odrl
+    profile: https://transport.example/odrl/profile/bus
+    source: internal
+    obligation: mandatory
+    conformance:
+      - { role: json-schema, applies_to: policy_intake }
+      - { role: shacl, applies_to: policy_intake }
