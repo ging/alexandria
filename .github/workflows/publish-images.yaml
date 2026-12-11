@@ -81,7 +81,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=alexandria-server
             org.opencontainers.image.description=Alexandria Vocabulary Hub server with embedded Console UI
-            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.licenses=GPL-3.0-or-later
 
       - name: Build and push (server)
         id: push-server
@@ -115,7 +115,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=alexandria-client
             org.opencontainers.image.description=Alexandria DSP Edge Sidecar and Validator with embedded Console UI
-            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.licenses=GPL-3.0-or-later
 
       - name: Build and push (client)
         id: push-client
@@ -148,7 +148,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=alexandriac
             org.opencontainers.image.description=Alexandria offline Profile DSL compiler CLI
-            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.licenses=GPL-3.0-or-later
 
       - name: Build and push (cli)
         id: push-cli
@@ -181,7 +181,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=alexandria-fake-connector
             org.opencontainers.image.description=Simulated DSP Connector for Alexandria demo deployments
-            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.licenses=GPL-3.0-or-later
 
       - name: Build and push (fake-connector)
         id: push-fake-connector

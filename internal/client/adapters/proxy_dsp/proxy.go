@@ -1,3 +1,20 @@
+/*
+ * Copyright (C) 2026 - Universidad Politécnica de Madrid - UPM
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Package proxy_dsp provides the L7 proxy for dsp-ingress, mgmt-ingress and dsp-egress: reads the body as bytes, calls Edge and writes its response.
 // Uses a raw RoundTrip instead of httputil.ReverseProxy so no header (X-Forwarded-For, User-Agent, Accept-Encoding) is added (REQ-SYS-003, REQ-CLI-014, REQ-CLI-019, REQ-CLI-022).
 package proxy_dsp
