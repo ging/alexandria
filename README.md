@@ -48,7 +48,7 @@ Look for the rows labelled `m2 ex:access`. While both versions are in force, the
 
 The [GreenCity tutorials](https://ging.github.io/alexandria/docs/tutorials/) take you from a YAML file to a published release, then through a breaking change. The [quickstart](https://ging.github.io/alexandria/docs/getting-started/quickstart/) explains how to keep a local lab running and inspect it in the web Console. The identity provider, credentials and certificates in the lab are for local use only.
 
-For an interactive version, run `make tutorial` and open the first notebook in JupyterLab. The [notebook guide](tutorial/README.md) describes the five exercises. The Spanish manual [*Alexandria en la práctica*](tutorial/manual/alexandria-en-la-practica.pdf) follows an energy data space from its first profile to SHACL validation and includes the files used in each chapter.
+For an interactive version, run `make tutorial` and open the first notebook in JupyterLab. The [notebook guide](tutorial/README.md) describes the five exercises.
 
 ## Deploy or extend it
 

@@ -1,6 +1,6 @@
 # Alexandria notebooks
 
-Each notebook starts a local lab and sends requests to the Alexandria binaries. You can read the saved outputs on GitHub or run the cells yourself. The Spanish manual [*Alexandria en la práctica*](manual/alexandria-en-la-practica.pdf) follows a separate energy example with [its own profiles, rules and messages](manual/examples/).
+Each notebook starts a local lab and sends requests to the Alexandria binaries. You can read the saved outputs on GitHub or run the cells yourself.
 
 From the repository root, start JupyterLab with:
 

@@ -22,7 +22,7 @@ Implementation status of `decisions-0.4.md` in the reference implementation (bra
 | Requirements | `spec/requirements.tsv` regenerated from the Hub document (REQ-HUB-032…036, REQ-CLI-035…036) | `spec/requirements.tsv` |
 | Console | Model and templates follow the language 0.4; profile `base_url` derived as `{hub}/pub/{ns}/profiles/odrl/{token}` | `gui/src` |
 | Docs | ADR 0011; `profiles-dsl`, `error-catalog`, `client`, `server`, `conformance`, `configuration` pages | `docs/content/docs` |
-| Manual | Spanish manual re-executed end to end and rebuilt (94 pages) | `tutorial/manual` |
+| Manual | Spanish manual re-executed end to end and rebuilt (94 pages) | `docs/internal/manual` |
 
 ## Pending
 

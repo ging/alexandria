@@ -16,7 +16,7 @@
  */
 
 // Tests that shapes.ttl and schema.json state the same rules: declared profile, mandatory action, operands, lexical forms and messages.
-// The equivalence over 27 policies was checked with pySHACL (tutorial/manual/examples/shacl); these tests pin the emitted text and the schema verdicts.
+// The equivalence over 27 policies was checked with pySHACL; these tests pin the emitted text and the schema verdicts.
 package dsl
 
 import (

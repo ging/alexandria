@@ -122,12 +122,3 @@ Thumbs.db
 *.bak
 *.orig
 *.rej
-
-# LaTeX build output of the manual (the published copy is alexandria-en-la-practica.pdf)
-tutorial/manual/main.pdf
-tutorial/manual/*.aux
-tutorial/manual/*.log
-tutorial/manual/*.toc
-tutorial/manual/*.out
-tutorial/manual/*.fls
-tutorial/manual/*.fdb_latexmk
