@@ -1,5 +1,22 @@
 //go:build integration
 
+/*
+ * Copyright (C) 2026 - Universidad Politécnica de Madrid - UPM
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Live PostgreSQL run of the deploytour DSL release: the same /v1 and /pub flow as release_e2e_test.go, with candidates and releases stored in PostgreSQL.
 // Skips gracefully when PostgreSQL is unreachable; configure via ALEXANDRIA_TEST_POSTGRES_URL as the store adapter tests do (DP-2, REQ-HUB-001, REQ-HUB-004).
 package compiler_dsl_test

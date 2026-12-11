@@ -97,7 +97,6 @@ __pycache__/
 !/docs/internal/spec/
 /docs/artifacts/
 CURRENT_NOTES.md
-/CLAUDE.md
 /GEMINI.md
 DECISIONS.md
 PROFILES_DSL.md

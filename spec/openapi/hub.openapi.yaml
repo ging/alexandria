@@ -18,8 +18,8 @@ info:
     `versions.schema.json` (VersionListing), `version.schema.json` (VersionRecord) and
     `manifest.schema.json` (PackageManifest).
   license:
-    name: Apache-2.0
-    url: https://www.apache.org/licenses/LICENSE-2.0
+    name: GPL-3.0-or-later
+    url: https://www.gnu.org/licenses/gpl-3.0.html
 externalDocs:
   description: Hub reference
   url: https://ging.github.io/alexandria/docs/vhub/server/

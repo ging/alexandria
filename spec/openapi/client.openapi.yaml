@@ -15,8 +15,8 @@ info:
     Errors are RFC 9457 problem documents with a code from the Hub catalog
     (`spec/catalogs/hub-codes.tsv`). The rule set follows `spec/schemas/rules.schema.json`.
   license:
-    name: Apache-2.0
-    url: https://www.apache.org/licenses/LICENSE-2.0
+    name: GPL-3.0-or-later
+    url: https://www.gnu.org/licenses/gpl-3.0.html
 externalDocs:
   description: Edge Client reference
   url: https://ging.github.io/alexandria/docs/vhub/client/
