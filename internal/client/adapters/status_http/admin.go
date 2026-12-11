@@ -1,3 +1,20 @@
+/*
+ * Copyright (C) 2026 - Universidad Politécnica de Madrid - UPM
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Package status_http serves the admin API only on the admin listener: status, versions, rules CRUD and :explain, agreements, audit, health and metrics.
 // Never mounted on DSP or management listeners; errors are problem+json (§4.12, REQ-CLI-019, REQ-CLI-020, REQ-CLI-026, REQ-CLI-028, REQ-CLI-032).
 package status_http

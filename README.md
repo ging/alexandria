@@ -2,7 +2,7 @@
 
 ![Alexandria](docs/static/banner.png)
 
-[![CI](https://github.com/ging/alexandria/actions/workflows/ci.yaml/badge.svg)](https://github.com/ging/alexandria/actions/workflows/ci.yaml) · [Documentation](https://ging.github.io/alexandria/) · [Apache 2.0 license](LICENSE)
+[![CI](https://github.com/ging/alexandria/actions/workflows/ci.yaml/badge.svg)](https://github.com/ging/alexandria/actions/workflows/ci.yaml) · [Documentation](https://ging.github.io/alexandria/) · [GPL-3.0 license](LICENSE)
 
 A data space only works if its participants agree on what the words mean. When GreenCity shares bike and scooter telemetry with partner apps, everyone needs the same definition of "share telemetry", the same list of regions, the same JSON shape for a policy and the same rules for when a term stops being valid. Alexandria is where a data space writes those definitions down, versions them and publishes them.
 

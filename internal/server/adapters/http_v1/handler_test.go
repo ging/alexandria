@@ -1,3 +1,20 @@
+/*
+ * Copyright (C) 2026 - Universidad Politécnica de Madrid - UPM
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // HTTP contract of /v1 (§3.9) over httptest with the real jwt_jwks verifier: authorization matrix, preconditions, caching and JSON-LD.
 // Fixtures: the testkit HTTP hub, the F6 drafts and an offline JSON-LD loader with the A.5 and VC 2.0 contexts (T-HUB-012, 017, 018, 019, 029).
 package http_v1_test
