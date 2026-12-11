@@ -41,7 +41,8 @@ var schemaJSON []byte
 // SchemaJSON returns the normative schema used for syntax.
 func SchemaJSON() []byte { return schemaJSON }
 
-var compiledSchema = mustCompile(schemaJSON)
+// Compiling the full schema at init fails fast if the embedded normative schema is invalid.
+var _ = mustCompile(schemaJSON)
 
 // headSchema checks only dsl and kind, for documents whose kind is not a known one.
 var headSchema = kindSchema("")
